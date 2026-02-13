@@ -83,6 +83,20 @@ export async function getDb() {
     )
   `);
 
+  db.run(`
+    CREATE TABLE IF NOT EXISTS schematics (
+      id TEXT PRIMARY KEY,
+      repair_id TEXT NOT NULL,
+      model TEXT,
+      file_name TEXT NOT NULL,
+      file_path TEXT NOT NULL,
+      notes TEXT,
+      text_content TEXT,
+      uploaded_at TEXT DEFAULT (datetime('now')),
+      FOREIGN KEY (repair_id) REFERENCES repairs(id) ON DELETE CASCADE
+    )
+  `);
+
   saveDb();
   return db;
 }

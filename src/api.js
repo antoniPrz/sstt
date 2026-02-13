@@ -1,12 +1,15 @@
 const API_BASE = '/api';
 
 async function request(path, options = {}) {
+  const isFormData = options.body instanceof FormData;
+  const headers = {
+    ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
+    ...options.headers,
+  };
+
   const res = await fetch(`${API_BASE}${path}`, {
-    headers: {
-      'Content-Type': 'application/json',
-      ...options.headers,
-    },
     ...options,
+    headers,
   });
   if (!res.ok) throw new Error(`API error: ${res.status}`);
   return res.json();
@@ -39,6 +42,17 @@ export const api = {
   setAIKey: (apiKey) => request('/ai/set-key', { method: 'POST', ...jsonBody({ apiKey }) }),
   getAIStatus: () => request('/ai/status'),
   askAI: (repairId, message) => request('/ai/diagnose', { method: 'POST', ...jsonBody({ repairId, message }) }),
+
+  // Schematics
+  getSchematics: (repairId) => request(`/repairs/${repairId}/schematics`),
+  uploadSchematic: (repairId, { file, model, notes }) => {
+    const form = new FormData();
+    form.append('file', file);
+    if (model) form.append('model', model);
+    if (notes) form.append('notes', notes);
+    return request(`/repairs/${repairId}/schematics`, { method: 'POST', body: form });
+  },
+  deleteSchematic: (id) => request(`/schematics/${id}`, { method: 'DELETE' }),
 };
 
 export default api;

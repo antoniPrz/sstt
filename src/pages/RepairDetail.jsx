@@ -3,7 +3,8 @@ import AIAssistant from './AIAssistant';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import {
   ArrowLeft, Clock, CheckCircle, PauseCircle, Bot, Play, Trash2, Plus,
-  Zap, Cpu, ClipboardList, Edit3, Save, X, ChevronDown, ChevronUp
+  Zap, Cpu, ClipboardList, Edit3, Save, X, ChevronDown, ChevronUp,
+  FileText, Upload, Download
 } from 'lucide-react';
 import { api } from '../api';
 
@@ -142,7 +143,10 @@ export default function RepairDetail() {
         <button className={activeTab === 'components' ? 'tab-active' : ''} onClick={() => setActiveTab('components')}>
           <Cpu size={16} /> Componentes ({repair.components?.length || 0})
         </button>
-         <button className={activeTab === 'ai' ? 'tab-active' : ''} onClick={() => setActiveTab('ai')}>
+        <button className={activeTab === 'schematics' ? 'tab-active' : ''} onClick={() => setActiveTab('schematics')}>
+          <FileText size={16} /> Esquemáticos ({repair.schematics?.length || 0})
+        </button>
+        <button className={activeTab === 'ai' ? 'tab-active' : ''} onClick={() => setActiveTab('ai')}>
           <Bot size={16} /> Asistente IA
         </button>
       </div>
@@ -152,6 +156,7 @@ export default function RepairDetail() {
         {activeTab === 'steps' && <StepsTab repairId={id} steps={repair.steps || []} onUpdate={loadRepair} />}
         {activeTab === 'measurements' && <MeasurementsTab repairId={id} measurements={repair.measurements || []} onUpdate={loadRepair} />}
         {activeTab === 'components' && <ComponentsTab repairId={id} components={repair.components || []} onUpdate={loadRepair} />}
+        {activeTab === 'schematics' && <SchematicsTab repairId={id} schematics={repair.schematics || []} onUpdate={loadRepair} />}
         {activeTab === 'ai' && <AIAssistant repairId={id} />}
       </div>
     </div>
@@ -396,6 +401,95 @@ function ComponentsTab({ repairId, components, onUpdate }) {
                 {comp.notes && <p className="component-notes">{comp.notes}</p>}
               </div>
               <button className="btn-icon" onClick={() => handleDelete(comp.id)}><Trash2 size={14} /></button>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function SchematicsTab({ repairId, schematics, onUpdate }) {
+  const [model, setModel] = useState('');
+  const [notes, setNotes] = useState('');
+  const [file, setFile] = useState(null);
+  const [uploading, setUploading] = useState(false);
+  const [error, setError] = useState('');
+
+  async function handleUpload(e) {
+    e.preventDefault();
+    if (!file) {
+      setError('Selecciona un PDF');
+      return;
+    }
+    setUploading(true);
+    setError('');
+    try {
+      await api.uploadSchematic(repairId, { file, model, notes });
+      setModel('');
+      setNotes('');
+      setFile(null);
+      onUpdate();
+    } catch (err) {
+      setError(err.message || 'Error al subir el archivo');
+    }
+    setUploading(false);
+  }
+
+  async function handleDelete(id) {
+    if (!confirm('¿Eliminar este esquemático?')) return;
+    await api.deleteSchematic(id);
+    onUpdate();
+  }
+
+  return (
+    <div className="schematics-tab">
+      <form className="schematic-form" onSubmit={handleUpload}>
+        <div className="form-row">
+          <input
+            type="text"
+            placeholder="Modelo (opcional)"
+            value={model}
+            onChange={e => setModel(e.target.value)}
+          />
+          <input
+            type="text"
+            placeholder="Notas"
+            value={notes}
+            onChange={e => setNotes(e.target.value)}
+          />
+        </div>
+        <div className="form-row">
+          <input type="file" accept="application/pdf" onChange={e => setFile(e.target.files?.[0] || null)} />
+          <button className="btn btn-primary" type="submit" disabled={uploading}>
+            <Upload size={16} /> {uploading ? 'Subiendo...' : 'Adjuntar PDF'}
+          </button>
+        </div>
+        {error && <p className="form-error">{error}</p>}
+      </form>
+
+      {schematics.length === 0 ? (
+        <div className="empty-tab">No hay esquemáticos adjuntos.</div>
+      ) : (
+        <div className="schematic-list">
+          {schematics.map(s => (
+            <div key={s.id} className="schematic-card">
+              <div>
+                <h4>{s.file_name}</h4>
+                <p className="meta">
+                  {s.model && <span>Modelo: {s.model}</span>}
+                  <span>{new Date(s.uploaded_at + 'Z').toLocaleDateString('es')}</span>
+                </p>
+                {s.notes && <p className="notes">{s.notes}</p>}
+              </div>
+              <div className="card-actions">
+                <a className="btn btn-ghost" href={s.file_path} target="_blank" rel="noopener noreferrer">
+                  <Download size={16} /> Abrir
+                </a>
+                <button className="btn btn-danger-ghost" onClick={() => handleDelete(s.id)}>
+                  <Trash2 size={16} />
+                </button>
+              </div>
             </div>
           ))}
         </div>

@@ -12,10 +12,10 @@ function hasApiKey() {
   return !!currentApiKey;
 }
 
-async function getDiagnosticAssistance(repair, steps, measurements, components, userMessage) {
+async function getDiagnosticAssistance(repair, steps, measurements, components, schematics, userMessage) {
   if (!openAIClient) throw new Error('API key no configurada');
 
-  const context = buildRepairContext(repair, steps, measurements, components);
+  const context = buildRepairContext(repair, steps, measurements, components, schematics);
 
   const completion = await openAIClient.chat.completions.create({
     model: 'gpt-4o-mini',
@@ -39,7 +39,7 @@ async function getDiagnosticAssistance(repair, steps, measurements, components, 
   };
 }
 
-function buildRepairContext(repair, steps, measurements, components) {
+function buildRepairContext(repair, steps, measurements, components, schematics) {
   const lines = [];
 
   lines.push('# CONTEXTO DE LA REPARACIÓN ACTUAL\n');
@@ -79,6 +79,20 @@ function buildRepairContext(repair, steps, measurements, components) {
       if (c.notes) lines.push(`  ${c.notes}`);
     });
     lines.push('');
+  }
+
+  if (schematics?.length) {
+    lines.push('## Esquemáticos Disponibles');
+    schematics.forEach((s, index) => {
+      lines.push(`### ${index + 1}. ${s.file_name}${s.model ? ` (${s.model})` : ''}`);
+      lines.push(`- Ruta: ${s.file_path}`);
+      if (s.notes) lines.push(`- Notas: ${s.notes}`);
+      if (s.text_content) {
+        const excerpt = s.text_content.replace(/\s+/g, ' ').trim().slice(0, 1200);
+        lines.push(`- Extracto: ${excerpt}${s.text_content.length > 1200 ? '...' : ''}`);
+      }
+      lines.push('');
+    });
   }
 
   return lines.join('\n');

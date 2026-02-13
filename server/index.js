@@ -1,14 +1,48 @@
 import express from 'express';
 import cors from 'cors';
+import fs from 'fs';
+import path from 'path';
+import multer from 'multer';
+import pdfParse from 'pdf-parse';
+import { fileURLToPath } from 'url';
 import { v4 as uuidv4 } from 'uuid';
 import { getDb, saveDb } from './database.js';
 import aiService from './ai-service.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const UPLOAD_DIR = path.join(__dirname, '..', 'uploads', 'schematics');
+
+if (!fs.existsSync(UPLOAD_DIR)) {
+  fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+}
+
+const storage = multer.diskStorage({
+  destination: (_req, _file, cb) => cb(null, UPLOAD_DIR),
+  filename: (_req, file, cb) => {
+    const timestamp = Date.now();
+    const safeName = file.originalname.replace(/\s+/g, '_');
+    cb(null, `${timestamp}-${safeName}`);
+  },
+});
+
+const upload = multer({
+  storage,
+  fileFilter: (_req, file, cb) => {
+    if (file.mimetype !== 'application/pdf') {
+      return cb(new Error('Solo se permiten archivos PDF'));
+    }
+    cb(null, true);
+  },
+  limits: { fileSize: 12 * 1024 * 1024 },
+});
 
 const app = express();
 const PORT = 3001;
 
 app.use(cors());
 app.use(express.json());
+app.use('/uploads', express.static(path.join(__dirname, '..', 'uploads')));
 
 // ============ REPAIRS ============
 
@@ -50,6 +84,7 @@ app.get('/api/repairs/:id', async (req, res) => {
   repair.steps = execAll(db, 'SELECT * FROM repair_steps WHERE repair_id = ? ORDER BY step_number ASC', [id]);
   repair.measurements = execAll(db, 'SELECT * FROM measurements WHERE repair_id = ? ORDER BY created_at DESC', [id]);
   repair.components = execAll(db, 'SELECT * FROM components WHERE repair_id = ? ORDER BY created_at DESC', [id]);
+  repair.schematics = execAll(db, 'SELECT * FROM schematics WHERE repair_id = ? ORDER BY uploaded_at DESC', [id]);
 
   res.json(repair);
 });
@@ -205,6 +240,75 @@ app.delete('/api/components/:id', async (req, res) => {
   res.json({ success: true });
 });
 
+// ============ SCHEMATICS ============
+
+app.get('/api/repairs/:repairId/schematics', async (req, res) => {
+  const db = await getDb();
+  const { repairId } = req.params;
+  const schematics = execAll(db, 'SELECT * FROM schematics WHERE repair_id = ? ORDER BY uploaded_at DESC', [repairId]);
+  res.json(schematics);
+});
+
+app.post(
+  '/api/repairs/:repairId/schematics',
+  upload.single('file'),
+  async (req, res) => {
+    const db = await getDb();
+    const { repairId } = req.params;
+    const repair = execOne(db, 'SELECT * FROM repairs WHERE id = ?', [repairId]);
+    if (!repair) return res.status(404).json({ error: 'Repair not found' });
+
+    if (!req.file) return res.status(400).json({ error: 'Archivo PDF requerido' });
+
+    const { model, notes } = req.body;
+    const id = uuidv4();
+    const storedPath = path.posix.join('uploads', 'schematics', path.basename(req.file.filename));
+    let textContent = '';
+
+    try {
+      const buffer = fs.readFileSync(req.file.path);
+      const parsed = await pdfParse(buffer);
+      textContent = (parsed.text || '').slice(0, 20000);
+    } catch (error) {
+      console.warn('No se pudo extraer texto del PDF:', error.message);
+    }
+
+    db.run(
+      `INSERT INTO schematics (id, repair_id, model, file_name, file_path, notes, text_content)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      [
+        id,
+        repairId,
+        model || repair.device_model || null,
+        req.file.originalname,
+        `/${storedPath}`,
+        notes || null,
+        textContent,
+      ]
+    );
+
+    saveDb();
+    const schematic = execOne(db, 'SELECT * FROM schematics WHERE id = ?', [id]);
+    res.status(201).json(schematic);
+  }
+);
+
+app.delete('/api/schematics/:id', async (req, res) => {
+  const db = await getDb();
+  const { id } = req.params;
+  const schematic = execOne(db, 'SELECT * FROM schematics WHERE id = ?', [id]);
+  if (!schematic) return res.status(404).json({ error: 'Schematic not found' });
+
+  const absolutePath = path.join(__dirname, '..', schematic.file_path.replace(/^\//, ''));
+  if (fs.existsSync(absolutePath)) {
+    fs.unlinkSync(absolutePath);
+  }
+
+  db.run('DELETE FROM schematics WHERE id = ?', [id]);
+  saveDb();
+  res.json({ success: true });
+});
+
 // ============ HELPERS ============
 
 function execAll(db, query, params = []) {
@@ -250,13 +354,28 @@ app.post('/api/ai/diagnose', async (req, res) => {
   const steps = execAll(db, 'SELECT * FROM repair_steps WHERE repair_id = ? ORDER BY step_number', [repairId]);
   const measurements = execAll(db, 'SELECT * FROM measurements WHERE repair_id = ? ORDER BY created_at DESC', [repairId]);
   const components = execAll(db, 'SELECT * FROM components WHERE repair_id = ?', [repairId]);
+  const schematics = execAll(db, 'SELECT * FROM schematics WHERE repair_id = ? ORDER BY uploaded_at DESC', [repairId]);
 
   try {
-    const result = await aiService.getDiagnosticAssistance(repair, steps, measurements, components, message);
+    const result = await aiService.getDiagnosticAssistance(
+      repair,
+      steps,
+      measurements,
+      components,
+      schematics,
+      message
+    );
     res.json(result);
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
+});
+
+app.use((err, _req, res, next) => {
+  if (err instanceof multer.MulterError || err.message?.includes('PDF')) {
+    return res.status(400).json({ error: err.message });
+  }
+  next(err);
 });
 
 app.listen(PORT, () => {
