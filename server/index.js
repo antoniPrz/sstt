@@ -619,8 +619,28 @@ function getRepairContext(db, repairId) {
   const measurements = execAll(db, 'SELECT * FROM measurements WHERE repair_id = ? ORDER BY created_at DESC', [repairId]);
   const components = execAll(db, 'SELECT * FROM components WHERE repair_id = ?', [repairId]);
   const schematics = execAll(db, 'SELECT * FROM schematics WHERE repair_id = ? ORDER BY uploaded_at DESC', [repairId]);
+  const tools = getEffectiveTools(db, repairId);
+  const summary = execOne(
+    db,
+    'SELECT * FROM ai_context_summaries WHERE repair_id = ? ORDER BY created_at DESC LIMIT 1',
+    [repairId]
+  );
+  const recentMessages = execAll(
+    db,
+    'SELECT id, role, content, created_at FROM ai_messages WHERE repair_id = ? ORDER BY created_at DESC LIMIT 20',
+    [repairId]
+  ).reverse();
 
-  return { repair, steps, measurements, components, schematics };
+  return {
+    repair,
+    steps,
+    measurements,
+    components,
+    schematics,
+    tools,
+    summary,
+    recent_messages: recentMessages,
+  };
 }
 
 function insertAiMessage(db, message) {
@@ -713,11 +733,10 @@ async function runAiChatExchange(db, repairId, userText, clientMessageId = null)
 
   try {
     const aiResult = await aiService.getDiagnosticAssistance(
-      context.repair,
-      context.steps,
-      context.measurements,
-      context.components,
-      context.schematics,
+      {
+        ...context,
+        recent_messages: [...(context.recent_messages || []), userMessage].slice(-20),
+      },
       userText
     );
 
@@ -742,6 +761,7 @@ async function runAiChatExchange(db, repairId, userText, clientMessageId = null)
       measurementRequests
     );
 
+    maybeCreateContextSummary(db, repairId);
     saveDb();
 
     return {
@@ -770,6 +790,33 @@ async function runAiChatExchange(db, repairId, userText, clientMessageId = null)
     error.message_record = formatAiMessage(errorMessage);
     throw error;
   }
+}
+
+function maybeCreateContextSummary(db, repairId) {
+  const totalResult = execOne(db, 'SELECT COUNT(*) AS count FROM ai_messages WHERE repair_id = ?', [repairId]);
+  const totalMessages = Number(totalResult?.count || 0);
+  if (totalMessages < 20 || totalMessages % 20 !== 0) return;
+
+  const recentMessages = execAll(
+    db,
+    'SELECT role, content, created_at FROM ai_messages WHERE repair_id = ? ORDER BY created_at DESC LIMIT 20',
+    [repairId]
+  ).reverse();
+  if (!recentMessages.length) return;
+
+  const summaryLines = recentMessages.map(msg => {
+    const role = msg.role === 'assistant' ? 'Asistente' : msg.role === 'user' ? 'Tecnico' : msg.role;
+    const content = String(msg.content || '').replace(/\s+/g, ' ').trim().slice(0, 220);
+    return `- ${role}: ${content}`;
+  });
+  const summaryText = summaryLines.join('\n');
+  const lastMessageAt = recentMessages[recentMessages.length - 1].created_at;
+
+  db.run(
+    `INSERT INTO ai_context_summaries (id, repair_id, summary_text, last_message_at)
+     VALUES (?, ?, ?, ?)`,
+    [uuidv4(), repairId, summaryText.slice(0, 4000), lastMessageAt]
+  );
 }
 
 // ============ START ============
