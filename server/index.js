@@ -224,6 +224,45 @@ function execOne(db, query, params = []) {
 
 // ============ START ============
 
+
+// New change 
+
+const claudeService = require('./claude-service');
+
+// ============ CLAUDE AI ============
+
+app.post('/api/ai/set-key', (req, res) => {
+  const { apiKey } = req.body;
+  if (!apiKey) return res.status(400).json({ error: 'API key requerida' });
+  claudeService.setApiKey(apiKey);
+  res.json({ success: true });
+});
+
+app.get('/api/ai/status', (req, res) => {
+  res.json({ hasApiKey: claudeService.hasApiKey() });
+});
+
+app.post('/api/ai/diagnose', async (req, res) => {
+  const { repairId, message } = req.body;
+  
+  if (!claudeService.hasApiKey()) {
+    return res.status(400).json({ error: 'API key no configurada' });
+  }
+
+  const db = await getDb();
+  const repair = execOne(db, 'SELECT * FROM repairs WHERE id = ?', [repairId]);
+  const steps = execAll(db, 'SELECT * FROM repair_steps WHERE repair_id = ? ORDER BY step_number', [repairId]);
+  const measurements = execAll(db, 'SELECT * FROM measurements WHERE repair_id = ? ORDER BY created_at DESC', [repairId]);
+  const components = execAll(db, 'SELECT * FROM components WHERE repair_id = ?', [repairId]);
+
+  try {
+    const result = await claudeService.getDiagnosticAssistance(repair, steps, measurements, components, message);
+    res.json(result);
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
 app.listen(PORT, () => {
   console.log(`\n🔧 Repair Tracker API running at http://localhost:${PORT}`);
   console.log(`📁 Database stored in ./data/repairs.db\n`);

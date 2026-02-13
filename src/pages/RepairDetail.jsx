@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
+import AIAssistant from './AIAssistant';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import {
-  ArrowLeft, Clock, CheckCircle, PauseCircle, Play, Trash2, Plus,
+  ArrowLeft, Clock, CheckCircle, PauseCircle, Bot, Play, Trash2, Plus,
   Zap, Cpu, ClipboardList, Edit3, Save, X, ChevronDown, ChevronUp
 } from 'lucide-react';
 import { api } from '../api';
@@ -141,6 +142,9 @@ export default function RepairDetail() {
         <button className={activeTab === 'components' ? 'tab-active' : ''} onClick={() => setActiveTab('components')}>
           <Cpu size={16} /> Componentes ({repair.components?.length || 0})
         </button>
+         <button className={activeTab === 'ai' ? 'tab-active' : ''} onClick={() => setActiveTab('ai')}>
+          <Bot size={16} /> Asistente IA
+        </button>
       </div>
 
       {/* Tab content */}
@@ -148,6 +152,7 @@ export default function RepairDetail() {
         {activeTab === 'steps' && <StepsTab repairId={id} steps={repair.steps || []} onUpdate={loadRepair} />}
         {activeTab === 'measurements' && <MeasurementsTab repairId={id} measurements={repair.measurements || []} onUpdate={loadRepair} />}
         {activeTab === 'components' && <ComponentsTab repairId={id} components={repair.components || []} onUpdate={loadRepair} />}
+        {activeTab === 'ai' && <AIAssistant repairId={id} />}
       </div>
     </div>
   );

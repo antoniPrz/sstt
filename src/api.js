@@ -30,3 +30,36 @@ export const api = {
   updateComponent: (id, data) => request(`/components/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
   deleteComponent: (id) => request(`/components/${id}`, { method: 'DELETE' }),
 };
+
+
+// AI Assistant
+async function setAIKey(apiKey) {
+  const res = await fetch(`${API_BASE}/ai/set-key`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ apiKey })
+  });
+  return res.json();
+}
+
+async function getAIStatus() {
+  const res = await fetch(`${API_BASE}/ai/status`);
+  return res.json();
+}
+
+async function askAI(repairId, message) {
+  const res = await fetch(`${API_BASE}/ai/diagnose`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ repairId, message })
+  });
+  return res.json();
+}
+
+// Y agrégalos al export:
+export default {
+  // ... exports existentes ...
+  setAIKey,
+  getAIStatus,
+  askAI
+};

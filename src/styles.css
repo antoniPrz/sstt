@@ -451,3 +451,233 @@ a { color: inherit; text-decoration: none; }
   .status-actions { flex-direction: column; }
   .detail-title-row { flex-direction: column; align-items: flex-start; }
 }
+
+/* ============ AI ASSISTANT ============ */
+
+.ai-assistant {
+  display: flex;
+  flex-direction: column;
+  height: 600px;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  background: white;
+}
+
+.ai-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 16px;
+  border-bottom: 1px solid #e5e7eb;
+  background: #f9fafb;
+  font-weight: 500;
+}
+
+.ai-messages {
+  flex: 1;
+  overflow-y: auto;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.ai-welcome {
+  text-align: center;
+  padding: 48px 24px;
+  color: #6b7280;
+}
+
+.ai-welcome svg {
+  color: #3b82f6;
+  margin-bottom: 16px;
+}
+
+.ai-welcome h4 {
+  font-size: 18px;
+  color: #111827;
+  margin-bottom: 8px;
+}
+
+.ai-suggestions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 24px;
+  max-width: 400px;
+  margin-left: auto;
+  margin-right: auto;
+}
+
+.ai-suggestions button {
+  padding: 10px 16px;
+  border: 1px solid #e5e7eb;
+  border-radius: 6px;
+  background: white;
+  text-align: left;
+  cursor: pointer;
+  transition: all 0.2s;
+  font-size: 14px;
+}
+
+.ai-suggestions button:hover {
+  background: #f3f4f6;
+  border-color: #3b82f6;
+}
+
+.ai-message {
+  display: flex;
+  gap: 12px;
+  animation: fadeIn 0.3s;
+}
+
+.ai-message-user {
+  flex-direction: row-reverse;
+}
+
+.ai-message-avatar {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.ai-message-user .ai-message-avatar {
+  background: #3b82f6;
+  color: white;
+}
+
+.ai-message-assistant .ai-message-avatar {
+  background: #10b981;
+  color: white;
+}
+
+.ai-message-error .ai-message-avatar {
+  background: #ef4444;
+  color: white;
+}
+
+.ai-message-content {
+  flex: 1;
+  padding: 12px 16px;
+  border-radius: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+}
+
+.ai-message-user .ai-message-content {
+  background: #3b82f6;
+  color: white;
+  border-bottom-right-radius: 4px;
+}
+
+.ai-message-assistant .ai-message-content {
+  background: #f3f4f6;
+  color: #111827;
+  border-bottom-left-radius: 4px;
+}
+
+.ai-message-error .ai-message-content {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.ai-usage {
+  margin-top: 8px;
+  font-size: 11px;
+  color: #6b7280;
+  font-family: 'SF Mono', Consolas, monospace;
+}
+
+.ai-input-container {
+  display: flex;
+  gap: 8px;
+  padding: 12px 16px;
+  border-top: 1px solid #e5e7eb;
+  background: #f9fafb;
+}
+
+.ai-input-container input {
+  flex: 1;
+  padding: 10px 14px;
+  border: 1px solid #d1d5db;
+  border-radius: 8px;
+  font-size: 14px;
+}
+
+.ai-input-container input:focus {
+  outline: none;
+  border-color: #3b82f6;
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.1);
+}
+
+.ai-settings {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 600px;
+  background: #f9fafb;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+}
+
+.ai-settings-content {
+  max-width: 400px;
+  text-align: center;
+  padding: 32px;
+}
+
+.ai-settings-icon {
+  color: #3b82f6;
+  margin-bottom: 16px;
+}
+
+.ai-settings-content h3 {
+  font-size: 20px;
+  margin-bottom: 8px;
+}
+
+.ai-settings-content p {
+  color: #6b7280;
+  margin-bottom: 24px;
+}
+
+.ai-settings-content input {
+  width: 100%;
+  padding: 10px 14px;
+  border: 1px solid #d1d5db;
+  border-radius: 8px;
+  margin-bottom: 16px;
+  font-family: 'SF Mono', Consolas, monospace;
+  font-size: 14px;
+}
+
+.ai-settings-help {
+  margin-top: 16px;
+  font-size: 14px;
+}
+
+.ai-settings-help a {
+  color: #3b82f6;
+  text-decoration: none;
+}
+
+.ai-settings-help a:hover {
+  text-decoration: underline;
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.spin {
+  animation: spin 1s linear infinite;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
