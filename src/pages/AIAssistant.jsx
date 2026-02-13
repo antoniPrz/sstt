@@ -78,10 +78,10 @@ export default function AIAssistant({ repairId }) {
         <div className="ai-settings-content">
           <SettingsIcon size={48} className="ai-settings-icon" />
           <h3>Configurar Asistente de IA</h3>
-          <p>Ingresa tu API Key de Anthropic para usar el asistente de diagnóstico.</p>
+          <p>Ingresa tu API Key de OpenAI para usar el asistente de diagnóstico.</p>
           <input
             type="password"
-            placeholder="sk-ant-..."
+            placeholder="sk-..."
             value={apiKey}
             onChange={e => setApiKey(e.target.value)}
             onKeyDown={e => e.key === 'Enter' && handleSetApiKey()}
@@ -91,7 +91,7 @@ export default function AIAssistant({ repairId }) {
             Guardar API Key
           </button>
           <p className="ai-settings-help">
-            <a href="https://console.anthropic.com/" target="_blank" rel="noopener">
+            <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener">
               Obtén tu API key aquí →
             </a>
           </p>

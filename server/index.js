@@ -2,6 +2,7 @@ import express from 'express';
 import cors from 'cors';
 import { v4 as uuidv4 } from 'uuid';
 import { getDb, saveDb } from './database.js';
+import aiService from './ai-service.js';
 
 const app = express();
 const PORT = 3001;
@@ -224,28 +225,23 @@ function execOne(db, query, params = []) {
 
 // ============ START ============
 
-
-// New change 
-
-const claudeService = require('./claude-service');
-
 // ============ CLAUDE AI ============
 
 app.post('/api/ai/set-key', (req, res) => {
   const { apiKey } = req.body;
   if (!apiKey) return res.status(400).json({ error: 'API key requerida' });
-  claudeService.setApiKey(apiKey);
+  aiService.setApiKey(apiKey);
   res.json({ success: true });
 });
 
 app.get('/api/ai/status', (req, res) => {
-  res.json({ hasApiKey: claudeService.hasApiKey() });
+  res.json({ hasApiKey: aiService.hasApiKey() });
 });
 
 app.post('/api/ai/diagnose', async (req, res) => {
   const { repairId, message } = req.body;
   
-  if (!claudeService.hasApiKey()) {
+  if (!aiService.hasApiKey()) {
     return res.status(400).json({ error: 'API key no configurada' });
   }
 
@@ -256,7 +252,7 @@ app.post('/api/ai/diagnose', async (req, res) => {
   const components = execAll(db, 'SELECT * FROM components WHERE repair_id = ?', [repairId]);
 
   try {
-    const result = await claudeService.getDiagnosticAssistance(repair, steps, measurements, components, message);
+    const result = await aiService.getDiagnosticAssistance(repair, steps, measurements, components, message);
     res.json(result);
   } catch (error) {
     res.status(500).json({ error: error.message });
