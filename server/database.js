@@ -7,6 +7,15 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DB_PATH = path.join(__dirname, '..', 'data', 'repairs.db');
 
 let db = null;
+const TOOL_SEED = [
+  { id: 'tool_multimeter', tool_key: 'multimeter', label: 'Multimetro', available: 1 },
+  { id: 'tool_psu', tool_key: 'psu', label: 'Fuente de poder', available: 1 },
+  { id: 'tool_oscilloscope', tool_key: 'oscilloscope', label: 'Osciloscopio', available: 1 },
+  { id: 'tool_microscope', tool_key: 'microscope', label: 'Microscopio', available: 1 },
+  { id: 'tool_thermal_camera', tool_key: 'thermal_camera', label: 'Camara termica', available: 1 },
+  { id: 'tool_soldering_iron', tool_key: 'soldering_iron', label: 'Cautin / microsoldadura', available: 1 },
+  { id: 'tool_hot_air', tool_key: 'hot_air', label: 'Estacion de aire caliente', available: 1 },
+];
 
 export async function getDb() {
   if (db) return db;
@@ -97,8 +106,116 @@ export async function getDb() {
     )
   `);
 
+  db.run(`
+    CREATE TABLE IF NOT EXISTS ai_messages (
+      id TEXT PRIMARY KEY,
+      repair_id TEXT NOT NULL,
+      role TEXT NOT NULL CHECK (role IN ('user', 'assistant', 'error', 'system')),
+      content TEXT NOT NULL,
+      usage_input_tokens INTEGER,
+      usage_output_tokens INTEGER,
+      model TEXT,
+      meta_json TEXT,
+      created_at TEXT DEFAULT (datetime('now')),
+      FOREIGN KEY (repair_id) REFERENCES repairs(id) ON DELETE CASCADE
+    )
+  `);
+
+  db.run(`
+    CREATE TABLE IF NOT EXISTS ai_context_summaries (
+      id TEXT PRIMARY KEY,
+      repair_id TEXT NOT NULL,
+      summary_text TEXT NOT NULL,
+      last_message_at TEXT NOT NULL,
+      created_at TEXT DEFAULT (datetime('now')),
+      FOREIGN KEY (repair_id) REFERENCES repairs(id) ON DELETE CASCADE
+    )
+  `);
+
+  db.run(`
+    CREATE TABLE IF NOT EXISTS measurement_tasks (
+      id TEXT PRIMARY KEY,
+      repair_id TEXT NOT NULL,
+      source_message_id TEXT,
+      component_ref TEXT,
+      net_name TEXT,
+      probe_point TEXT,
+      expected_value TEXT,
+      unit TEXT,
+      condition_text TEXT,
+      priority INTEGER DEFAULT 0,
+      status TEXT DEFAULT 'pending' CHECK (status IN ('pending', 'done', 'skipped')),
+      measured_value TEXT,
+      notes TEXT,
+      created_at TEXT DEFAULT (datetime('now')),
+      completed_at TEXT,
+      FOREIGN KEY (repair_id) REFERENCES repairs(id) ON DELETE CASCADE,
+      FOREIGN KEY (source_message_id) REFERENCES ai_messages(id) ON DELETE SET NULL
+    )
+  `);
+
+  db.run(`
+    CREATE TABLE IF NOT EXISTS workshop_tools (
+      id TEXT PRIMARY KEY,
+      tool_key TEXT NOT NULL UNIQUE,
+      label TEXT NOT NULL,
+      available INTEGER DEFAULT 1 CHECK (available IN (0,1)),
+      notes TEXT,
+      updated_at TEXT DEFAULT (datetime('now'))
+    )
+  `);
+
+  db.run(`
+    CREATE TABLE IF NOT EXISTS repair_tool_overrides (
+      id TEXT PRIMARY KEY,
+      repair_id TEXT NOT NULL,
+      tool_key TEXT NOT NULL,
+      available INTEGER NOT NULL CHECK (available IN (0,1)),
+      notes TEXT,
+      updated_at TEXT DEFAULT (datetime('now')),
+      UNIQUE (repair_id, tool_key),
+      FOREIGN KEY (repair_id) REFERENCES repairs(id) ON DELETE CASCADE,
+      FOREIGN KEY (tool_key) REFERENCES workshop_tools(tool_key) ON DELETE CASCADE
+    )
+  `);
+
+  db.run(`
+    CREATE INDEX IF NOT EXISTS idx_ai_messages_repair_created
+    ON ai_messages (repair_id, created_at DESC)
+  `);
+
+  db.run(`
+    CREATE INDEX IF NOT EXISTS idx_ai_context_summaries_repair_created
+    ON ai_context_summaries (repair_id, created_at DESC)
+  `);
+
+  db.run(`
+    CREATE INDEX IF NOT EXISTS idx_measurement_tasks_repair_status
+    ON measurement_tasks (repair_id, status, created_at DESC)
+  `);
+
+  db.run(`
+    CREATE INDEX IF NOT EXISTS idx_repair_tool_overrides_repair
+    ON repair_tool_overrides (repair_id)
+  `);
+
+  seedWorkshopTools(db);
+
   saveDb();
   return db;
+}
+
+function seedWorkshopTools(database) {
+  const countResult = database.exec('SELECT COUNT(*) FROM workshop_tools');
+  const count = countResult?.[0]?.values?.[0]?.[0] || 0;
+  if (count > 0) return;
+
+  TOOL_SEED.forEach(tool => {
+    database.run(
+      'INSERT INTO workshop_tools (id, tool_key, label, available) VALUES (?, ?, ?, ?)',
+      [tool.id, tool.tool_key, tool.label, tool.available]
+    );
+  });
 }
 
 export function saveDb() {

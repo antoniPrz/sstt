@@ -309,6 +309,262 @@ app.delete('/api/schematics/:id', async (req, res) => {
   res.json({ success: true });
 });
 
+// ============ AI MESSAGES ============
+
+app.get('/api/repairs/:repairId/ai/messages', async (req, res) => {
+  const db = await getDb();
+  const { repairId } = req.params;
+  const repair = execOne(db, 'SELECT id FROM repairs WHERE id = ?', [repairId]);
+  if (!repair) return res.status(404).json({ error: 'Repair not found' });
+
+  const requestedLimit = Number.parseInt(req.query.limit, 10);
+  const limit = Number.isFinite(requestedLimit) ? Math.min(Math.max(requestedLimit, 1), 200) : 50;
+  const before = normalizeSqliteDate(req.query.before);
+  const params = [repairId];
+  let query = 'SELECT * FROM ai_messages WHERE repair_id = ?';
+
+  if (before) {
+    query += ' AND created_at < ?';
+    params.push(before);
+  }
+
+  query += ' ORDER BY created_at DESC LIMIT ?';
+  params.push(limit + 1);
+
+  const rows = execAll(db, query, params);
+  const hasMore = rows.length > limit;
+  const items = rows.slice(0, limit).reverse().map(formatAiMessage);
+  res.json({ items, has_more: hasMore });
+});
+
+app.post('/api/repairs/:repairId/ai/chat', async (req, res) => {
+  const { repairId } = req.params;
+  const { message, client_message_id } = req.body || {};
+  if (!message || !String(message).trim()) {
+    return res.status(400).json({ error: 'message requerido' });
+  }
+
+  if (!aiService.hasApiKey()) {
+    return res.status(400).json({ error: 'API key no configurada' });
+  }
+
+  const db = await getDb();
+  const repair = execOne(db, 'SELECT id FROM repairs WHERE id = ?', [repairId]);
+  if (!repair) return res.status(404).json({ error: 'Repair not found' });
+
+  try {
+    const result = await runAiChatExchange(db, repairId, String(message).trim(), client_message_id || null);
+    res.json(result);
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// ============ MEASUREMENT TASKS ============
+
+app.get('/api/repairs/:repairId/measurement-tasks', async (req, res) => {
+  const db = await getDb();
+  const { repairId } = req.params;
+  const { status } = req.query;
+  const repair = execOne(db, 'SELECT id FROM repairs WHERE id = ?', [repairId]);
+  if (!repair) return res.status(404).json({ error: 'Repair not found' });
+
+  const params = [repairId];
+  let query = 'SELECT * FROM measurement_tasks WHERE repair_id = ?';
+  if (status && status !== 'all') {
+    query += ' AND status = ?';
+    params.push(status);
+  }
+  query += ' ORDER BY created_at DESC';
+
+  const tasks = execAll(db, query, params);
+  res.json(tasks);
+});
+
+app.patch('/api/measurement-tasks/:id', async (req, res) => {
+  const db = await getDb();
+  const { id } = req.params;
+  const task = execOne(db, 'SELECT * FROM measurement_tasks WHERE id = ?', [id]);
+  if (!task) return res.status(404).json({ error: 'Measurement task not found' });
+
+  const allowed = [
+    'component_ref',
+    'net_name',
+    'probe_point',
+    'expected_value',
+    'unit',
+    'condition_text',
+    'priority',
+    'status',
+    'measured_value',
+    'notes',
+  ];
+  const updates = {};
+  allowed.forEach(key => {
+    if (Object.prototype.hasOwnProperty.call(req.body || {}, key)) {
+      updates[key] = req.body[key];
+    }
+  });
+
+  if (Object.prototype.hasOwnProperty.call(updates, 'status')) {
+    const validStatuses = new Set(['pending', 'done', 'skipped']);
+    if (!validStatuses.has(updates.status)) {
+      return res.status(400).json({ error: 'status invalido' });
+    }
+  }
+
+  const keys = Object.keys(updates);
+  if (!keys.length) {
+    return res.status(400).json({ error: 'No hay campos para actualizar' });
+  }
+
+  const sets = [];
+  const values = [];
+  keys.forEach(key => {
+    sets.push(`${key} = ?`);
+    values.push(updates[key]);
+  });
+
+  if (updates.status === 'done' || updates.status === 'skipped') {
+    sets.push("completed_at = datetime('now')");
+  } else if (updates.status === 'pending') {
+    sets.push('completed_at = NULL');
+  }
+
+  db.run(`UPDATE measurement_tasks SET ${sets.join(', ')} WHERE id = ?`, [...values, id]);
+  saveDb();
+  const updatedTask = execOne(db, 'SELECT * FROM measurement_tasks WHERE id = ?', [id]);
+  res.json(updatedTask);
+});
+
+app.post('/api/measurement-tasks/:id/submit', async (req, res) => {
+  const db = await getDb();
+  const { id } = req.params;
+  const task = execOne(db, 'SELECT * FROM measurement_tasks WHERE id = ?', [id]);
+  if (!task) return res.status(404).json({ error: 'Measurement task not found' });
+
+  const measuredValue = req.body?.measured_value ?? task.measured_value;
+  if (measuredValue === undefined || measuredValue === null || String(measuredValue).trim() === '') {
+    return res.status(400).json({ error: 'measured_value requerido' });
+  }
+
+  const notes = req.body?.notes ?? task.notes ?? null;
+  db.run(
+    `UPDATE measurement_tasks
+     SET measured_value = ?, notes = ?, status = 'done', completed_at = datetime('now')
+     WHERE id = ?`,
+    [String(measuredValue), notes, id]
+  );
+
+  const measurementId = uuidv4();
+  const label = [task.net_name, task.component_ref].filter(Boolean).join(' / ') || 'Medicion desde IA';
+  db.run(
+    `INSERT INTO measurements (id, repair_id, step_id, label, value, unit, expected_value, is_normal, notes)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      measurementId,
+      task.repair_id,
+      null,
+      label,
+      String(measuredValue),
+      task.unit || null,
+      task.expected_value || null,
+      1,
+      notes,
+    ]
+  );
+
+  saveDb();
+  const updatedTask = execOne(db, 'SELECT * FROM measurement_tasks WHERE id = ?', [id]);
+  const measurement = execOne(db, 'SELECT * FROM measurements WHERE id = ?', [measurementId]);
+  res.json({ task: updatedTask, measurement });
+});
+
+// ============ TOOLS ============
+
+app.get('/api/tools', async (_req, res) => {
+  const db = await getDb();
+  const tools = execAll(db, 'SELECT * FROM workshop_tools ORDER BY label ASC');
+  res.json(tools);
+});
+
+app.put('/api/tools', async (req, res) => {
+  const db = await getDb();
+  const inputTools = Array.isArray(req.body) ? req.body : req.body?.tools;
+  if (!Array.isArray(inputTools)) {
+    return res.status(400).json({ error: 'tools debe ser un arreglo' });
+  }
+
+  for (const item of inputTools) {
+    if (!item?.tool_key) continue;
+    const existing = execOne(db, 'SELECT * FROM workshop_tools WHERE tool_key = ?', [item.tool_key]);
+    const parsedAvailable = parseBoolToSql(item.available);
+    const available = parsedAvailable ?? existing?.available ?? 1;
+    const label = item.label ?? existing?.label ?? item.tool_key;
+    const notes = Object.prototype.hasOwnProperty.call(item, 'notes') ? item.notes : (existing?.notes ?? null);
+    const id = existing?.id || `tool_${item.tool_key}`;
+
+    db.run(
+      `INSERT OR REPLACE INTO workshop_tools (id, tool_key, label, available, notes, updated_at)
+       VALUES (?, ?, ?, ?, ?, datetime('now'))`,
+      [id, item.tool_key, label, available, notes]
+    );
+  }
+
+  saveDb();
+  const tools = execAll(db, 'SELECT * FROM workshop_tools ORDER BY label ASC');
+  res.json(tools);
+});
+
+app.get('/api/repairs/:repairId/tools', async (req, res) => {
+  const db = await getDb();
+  const { repairId } = req.params;
+  const repair = execOne(db, 'SELECT id FROM repairs WHERE id = ?', [repairId]);
+  if (!repair) return res.status(404).json({ error: 'Repair not found' });
+
+  const tools = getEffectiveTools(db, repairId);
+  res.json(tools);
+});
+
+app.put('/api/repairs/:repairId/tools', async (req, res) => {
+  const db = await getDb();
+  const { repairId } = req.params;
+  const repair = execOne(db, 'SELECT id FROM repairs WHERE id = ?', [repairId]);
+  if (!repair) return res.status(404).json({ error: 'Repair not found' });
+
+  const inputTools = Array.isArray(req.body) ? req.body : req.body?.tools;
+  if (!Array.isArray(inputTools)) {
+    return res.status(400).json({ error: 'tools debe ser un arreglo' });
+  }
+
+  for (const item of inputTools) {
+    if (!item?.tool_key) continue;
+    const baseTool = execOne(db, 'SELECT * FROM workshop_tools WHERE tool_key = ?', [item.tool_key]);
+    if (!baseTool) continue;
+
+    const parsedAvailable = parseBoolToSql(item.available);
+    if (parsedAvailable === null) continue;
+
+    const existing = execOne(
+      db,
+      'SELECT * FROM repair_tool_overrides WHERE repair_id = ? AND tool_key = ?',
+      [repairId, item.tool_key]
+    );
+    const notes = Object.prototype.hasOwnProperty.call(item, 'notes') ? item.notes : (existing?.notes ?? null);
+    const id = existing?.id || uuidv4();
+
+    db.run(
+      `INSERT OR REPLACE INTO repair_tool_overrides (id, repair_id, tool_key, available, notes, updated_at)
+       VALUES (?, ?, ?, ?, ?, datetime('now'))`,
+      [id, repairId, item.tool_key, parsedAvailable, notes]
+    );
+  }
+
+  saveDb();
+  const tools = getEffectiveTools(db, repairId);
+  res.json(tools);
+});
+
 // ============ HELPERS ============
 
 function execAll(db, query, params = []) {
@@ -327,9 +583,198 @@ function execOne(db, query, params = []) {
   return rows[0] || null;
 }
 
+function normalizeSqliteDate(value) {
+  if (!value || typeof value !== 'string') return null;
+  return value.replace('T', ' ').replace('Z', '');
+}
+
+function formatAiMessage(message) {
+  if (!message) return null;
+  let meta = null;
+  if (message.meta_json) {
+    try {
+      meta = JSON.parse(message.meta_json);
+    } catch (_error) {
+      meta = null;
+    }
+  }
+
+  return {
+    ...message,
+    meta,
+  };
+}
+
+function parseBoolToSql(value) {
+  if (value === true || value === 1 || value === '1' || value === 'true') return 1;
+  if (value === false || value === 0 || value === '0' || value === 'false') return 0;
+  return null;
+}
+
+function getRepairContext(db, repairId) {
+  const repair = execOne(db, 'SELECT * FROM repairs WHERE id = ?', [repairId]);
+  if (!repair) return null;
+
+  const steps = execAll(db, 'SELECT * FROM repair_steps WHERE repair_id = ? ORDER BY step_number', [repairId]);
+  const measurements = execAll(db, 'SELECT * FROM measurements WHERE repair_id = ? ORDER BY created_at DESC', [repairId]);
+  const components = execAll(db, 'SELECT * FROM components WHERE repair_id = ?', [repairId]);
+  const schematics = execAll(db, 'SELECT * FROM schematics WHERE repair_id = ? ORDER BY uploaded_at DESC', [repairId]);
+
+  return { repair, steps, measurements, components, schematics };
+}
+
+function insertAiMessage(db, message) {
+  db.run(
+    `INSERT INTO ai_messages
+      (id, repair_id, role, content, usage_input_tokens, usage_output_tokens, model, meta_json)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      message.id,
+      message.repair_id,
+      message.role,
+      message.content,
+      message.usage_input_tokens ?? null,
+      message.usage_output_tokens ?? null,
+      message.model ?? null,
+      message.meta_json ?? null,
+    ]
+  );
+  return execOne(db, 'SELECT * FROM ai_messages WHERE id = ?', [message.id]);
+}
+
+function createMeasurementTasks(db, repairId, sourceMessageId, measurementRequests = []) {
+  if (!Array.isArray(measurementRequests) || !measurementRequests.length) return [];
+
+  const created = [];
+  measurementRequests.forEach(request => {
+    const id = uuidv4();
+    db.run(
+      `INSERT INTO measurement_tasks
+        (id, repair_id, source_message_id, component_ref, net_name, probe_point, expected_value, unit, condition_text, priority, status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')`,
+      [
+        id,
+        repairId,
+        sourceMessageId,
+        request.component_ref || null,
+        request.net_name || null,
+        request.probe_point || null,
+        request.expected_value || null,
+        request.unit || null,
+        request.condition_text || null,
+        Number.isFinite(request.priority) ? request.priority : 0,
+      ]
+    );
+    const task = execOne(db, 'SELECT * FROM measurement_tasks WHERE id = ?', [id]);
+    created.push(task);
+  });
+
+  return created;
+}
+
+function getEffectiveTools(db, repairId) {
+  const rows = execAll(
+    db,
+    `SELECT
+      wt.id AS workshop_tool_id,
+      wt.tool_key,
+      wt.label,
+      wt.available AS global_available,
+      wt.notes AS global_notes,
+      rto.id AS override_id,
+      rto.available AS override_available,
+      rto.notes AS override_notes,
+      COALESCE(rto.available, wt.available) AS available,
+      COALESCE(rto.notes, wt.notes) AS notes
+    FROM workshop_tools wt
+    LEFT JOIN repair_tool_overrides rto
+      ON rto.tool_key = wt.tool_key AND rto.repair_id = ?
+    ORDER BY wt.label ASC`,
+    [repairId]
+  );
+  return rows;
+}
+
+async function runAiChatExchange(db, repairId, userText, clientMessageId = null) {
+  const context = getRepairContext(db, repairId);
+  if (!context) {
+    const error = new Error('Repair not found');
+    error.status = 404;
+    throw error;
+  }
+
+  const userMessage = insertAiMessage(db, {
+    id: uuidv4(),
+    repair_id: repairId,
+    role: 'user',
+    content: userText,
+    meta_json: clientMessageId ? JSON.stringify({ client_message_id: clientMessageId }) : null,
+  });
+
+  try {
+    const aiResult = await aiService.getDiagnosticAssistance(
+      context.repair,
+      context.steps,
+      context.measurements,
+      context.components,
+      context.schematics,
+      userText
+    );
+
+    const assistantMessage = insertAiMessage(db, {
+      id: uuidv4(),
+      repair_id: repairId,
+      role: aiResult?.success === false ? 'error' : 'assistant',
+      content: aiResult?.response || aiResult?.error || 'Sin respuesta generada',
+      usage_input_tokens: aiResult?.usage?.input_tokens ?? null,
+      usage_output_tokens: aiResult?.usage?.output_tokens ?? null,
+      model: aiResult?.model || 'gpt-4o-mini',
+      meta_json: null,
+    });
+
+    const measurementRequests = Array.isArray(aiResult?.measurement_requests)
+      ? aiResult.measurement_requests
+      : [];
+    const measurementTasksCreated = createMeasurementTasks(
+      db,
+      repairId,
+      assistantMessage.id,
+      measurementRequests
+    );
+
+    saveDb();
+
+    return {
+      user_message: formatAiMessage(userMessage),
+      assistant_message: {
+        ...formatAiMessage(assistantMessage),
+        usage: {
+          input_tokens: aiResult?.usage?.input_tokens ?? 0,
+          output_tokens: aiResult?.usage?.output_tokens ?? 0,
+          model: aiResult?.model || 'gpt-4o-mini',
+        },
+      },
+      actions: {
+        measurement_tasks_created: measurementTasksCreated,
+      },
+    };
+  } catch (error) {
+    const errorMessage = insertAiMessage(db, {
+      id: uuidv4(),
+      repair_id: repairId,
+      role: 'error',
+      content: error.message || 'Error al generar respuesta',
+      meta_json: null,
+    });
+    saveDb();
+    error.message_record = formatAiMessage(errorMessage);
+    throw error;
+  }
+}
+
 // ============ START ============
 
-// ============ CLAUDE AI ============
+// ============ AI ============
 
 app.post('/api/ai/set-key', (req, res) => {
   const { apiKey } = req.body;
@@ -344,29 +789,27 @@ app.get('/api/ai/status', (req, res) => {
 
 app.post('/api/ai/diagnose', async (req, res) => {
   const { repairId, message } = req.body;
+  const normalizedMessage = String(message || '').trim();
   
   if (!aiService.hasApiKey()) {
     return res.status(400).json({ error: 'API key no configurada' });
   }
-
-  const db = await getDb();
-  const repair = execOne(db, 'SELECT * FROM repairs WHERE id = ?', [repairId]);
-  const steps = execAll(db, 'SELECT * FROM repair_steps WHERE repair_id = ? ORDER BY step_number', [repairId]);
-  const measurements = execAll(db, 'SELECT * FROM measurements WHERE repair_id = ? ORDER BY created_at DESC', [repairId]);
-  const components = execAll(db, 'SELECT * FROM components WHERE repair_id = ?', [repairId]);
-  const schematics = execAll(db, 'SELECT * FROM schematics WHERE repair_id = ? ORDER BY uploaded_at DESC', [repairId]);
+  if (!normalizedMessage) {
+    return res.status(400).json({ error: 'message requerido' });
+  }
 
   try {
-    const result = await aiService.getDiagnosticAssistance(
-      repair,
-      steps,
-      measurements,
-      components,
-      schematics,
-      message
-    );
-    res.json(result);
+    const db = await getDb();
+    const result = await runAiChatExchange(db, repairId, normalizedMessage);
+    res.json({
+      success: result.assistant_message.role !== 'error',
+      response: result.assistant_message.content,
+      usage: result.assistant_message.usage,
+    });
   } catch (error) {
+    if (error.status === 404) {
+      return res.status(404).json({ error: error.message });
+    }
     res.status(500).json({ error: error.message });
   }
 });
