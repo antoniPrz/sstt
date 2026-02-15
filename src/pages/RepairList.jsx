@@ -106,7 +106,10 @@ function RepairCard({ repair }) {
   return (
     <Link to={`/repair/${repair.id}`} className="repair-card">
       <div className="repair-card-header">
-        <h3>{repair.title}</h3>
+        <div>
+          {repair.order_number && <span className="order-number">{repair.order_number}</span>}
+          <h3>{repair.title}</h3>
+        </div>
         <span className="status-badge" style={{ background: `${status.color}20`, color: status.color }}>
           <StatusIcon size={14} />
           {status.label}
@@ -146,7 +149,7 @@ function getTimeAgo(dateStr) {
 function Wrench({ size }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>
+      <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z" />
     </svg>
   );
 }

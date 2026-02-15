@@ -43,6 +43,7 @@ export async function getDb(dbPath) {
   db.run(`
     CREATE TABLE IF NOT EXISTS repairs (
       id TEXT PRIMARY KEY,
+      order_number TEXT UNIQUE,
       title TEXT NOT NULL,
       device_model TEXT,
       serial_number TEXT,
@@ -51,6 +52,20 @@ export async function getDb(dbPath) {
       status TEXT DEFAULT 'active',
       created_at TEXT DEFAULT (datetime('now')),
       updated_at TEXT DEFAULT (datetime('now'))
+    )
+  `);
+
+  // Add order_number column if missing (migration for existing DBs)
+  try {
+    db.run(`ALTER TABLE repairs ADD COLUMN order_number TEXT UNIQUE`);
+  } catch (_e) { /* column already exists */ }
+
+  db.run(`
+    CREATE TABLE IF NOT EXISTS order_number_seq (
+      prefix TEXT NOT NULL,
+      year_month TEXT NOT NULL,
+      last_seq INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (prefix, year_month)
     )
   `);
 

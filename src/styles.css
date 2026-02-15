@@ -142,8 +142,21 @@ a { color: inherit; text-decoration: none; }
 
 .repair-card:hover { border-color: var(--primary); transform: translateY(-1px); }
 
-.repair-card-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.repair-card-header { display: flex; align-items: flex-start; justify-content: space-between; margin-bottom: 8px; }
 .repair-card-header h3 { font-size: 16px; font-weight: 600; }
+
+.order-number {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 700;
+  font-family: 'SF Mono', Consolas, monospace;
+  color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 15%, transparent);
+  padding: 2px 8px;
+  border-radius: 4px;
+  margin-bottom: 4px;
+  letter-spacing: 0.5px;
+}
 
 .status-badge {
   display: inline-flex;

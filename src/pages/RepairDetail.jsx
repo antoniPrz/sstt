@@ -97,7 +97,10 @@ export default function RepairDetail() {
         ) : (
           <>
             <div className="detail-title-row">
-              <h1>{repair.title}</h1>
+              <div>
+                {repair.order_number && <span className="order-number">{repair.order_number}</span>}
+                <h1>{repair.title}</h1>
+              </div>
               <span className="status-badge" style={{ background: `${status.color}20`, color: status.color }}>
                 <StatusIcon size={14} /> {status.label}
               </span>
