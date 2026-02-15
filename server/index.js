@@ -82,24 +82,14 @@ app.get('/api/clients/:id', async (req, res) => {
   if (!client) return res.status(404).json({ error: 'Client not found' });
 
   // Get repairs linked to this client (by client_id FK or legacy client_name)
-  try {
-    client.repairs = execAll(
-      db,
-      `SELECT id, order_number, title, device_model, status, created_at, updated_at
-       FROM repairs
-       WHERE client_id = ? OR (client_id IS NULL AND client_name = ?)
-       ORDER BY updated_at DESC`,
-      [id, client.name]
-    );
-  } catch (_e) {
-    // client_id column may not exist yet (pre-Phase 1c), fall back to client_name match
-    client.repairs = execAll(
-      db,
-      `SELECT id, order_number, title, device_model, status, created_at, updated_at
-       FROM repairs WHERE client_name = ? ORDER BY updated_at DESC`,
-      [client.name]
-    );
-  }
+  client.repairs = execAll(
+    db,
+    `SELECT id, order_number, title, device_model, status, created_at, updated_at
+     FROM repairs
+     WHERE client_id = ? OR (client_id IS NULL AND client_name = ?)
+     ORDER BY updated_at DESC`,
+    [id, client.name]
+  );
 
   res.json(client);
 });
@@ -381,12 +371,12 @@ app.post('/api/repairs', async (req, res) => {
   const db = await getDb();
   const id = uuidv4();
   const orderNumber = generateOrderNumber(db);
-  const { title, device_model, serial_number, client_name, description } = req.body;
+  const { title, device_model, serial_number, client_name, description, client_id, equipment_id } = req.body;
 
   db.run(
-    `INSERT INTO repairs (id, order_number, title, device_model, serial_number, client_name, description)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    [id, orderNumber, title, device_model || null, serial_number || null, client_name || null, description || null]
+    `INSERT INTO repairs (id, order_number, title, device_model, serial_number, client_name, description, client_id, equipment_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [id, orderNumber, title, device_model || null, serial_number || null, client_name || null, description || null, client_id || null, equipment_id || null]
   );
 
   saveDb();
@@ -398,12 +388,12 @@ app.post('/api/repairs', async (req, res) => {
 app.put('/api/repairs/:id', async (req, res) => {
   const db = await getDb();
   const { id } = req.params;
-  const { title, device_model, serial_number, client_name, description, status } = req.body;
+  const { title, device_model, serial_number, client_name, description, status, client_id, equipment_id } = req.body;
 
   db.run(
-    `UPDATE repairs SET title=?, device_model=?, serial_number=?, client_name=?, description=?, status=?, updated_at=datetime('now')
+    `UPDATE repairs SET title=?, device_model=?, serial_number=?, client_name=?, description=?, status=?, client_id=?, equipment_id=?, updated_at=datetime('now')
      WHERE id=?`,
-    [title, device_model, serial_number, client_name, description, status, id]
+    [title, device_model, serial_number, client_name, description, status, client_id || null, equipment_id || null, id]
   );
 
   saveDb();

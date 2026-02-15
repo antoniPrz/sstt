@@ -60,6 +60,10 @@ export async function getDb(dbPath) {
     db.run(`ALTER TABLE repairs ADD COLUMN order_number TEXT UNIQUE`);
   } catch (_e) { /* column already exists */ }
 
+  // Add client_id / equipment_id FKs if missing (Phase 1c migration)
+  try { db.run(`ALTER TABLE repairs ADD COLUMN client_id TEXT REFERENCES clients(id)`); } catch (_e) { /**/ }
+  try { db.run(`ALTER TABLE repairs ADD COLUMN equipment_id TEXT REFERENCES equipment(id)`); } catch (_e) { /**/ }
+
   db.run(`
     CREATE TABLE IF NOT EXISTS order_number_seq (
       prefix TEXT NOT NULL,

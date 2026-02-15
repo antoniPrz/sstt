@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Save, ArrowLeft } from 'lucide-react';
 import { api } from '../api';
@@ -11,8 +11,44 @@ export default function NewRepair() {
     serial_number: '',
     client_name: '',
     description: '',
+    client_id: '',
+    equipment_id: '',
   });
   const [saving, setSaving] = useState(false);
+  const [clients, setClients] = useState([]);
+  const [equipmentList, setEquipmentList] = useState([]);
+
+  useEffect(() => {
+    api.getClients().then(setClients).catch(() => { });
+  }, []);
+
+  // When client changes, load their equipment
+  useEffect(() => {
+    if (form.client_id) {
+      api.getEquipment({ client_id: form.client_id }).then(setEquipmentList).catch(() => { });
+      // Auto-fill client_name from selection
+      const selectedClient = clients.find(c => c.id === form.client_id);
+      if (selectedClient && !form.client_name) {
+        setForm(prev => ({ ...prev, client_name: selectedClient.name }));
+      }
+    } else {
+      setEquipmentList([]);
+    }
+  }, [form.client_id]);
+
+  // When equipment changes, auto-fill device_model and serial_number
+  useEffect(() => {
+    if (form.equipment_id) {
+      const eq = equipmentList.find(e => e.id === form.equipment_id);
+      if (eq) {
+        setForm(prev => ({
+          ...prev,
+          device_model: prev.device_model || [eq.brand, eq.model].filter(Boolean).join(' '),
+          serial_number: prev.serial_number || eq.serial_number || '',
+        }));
+      }
+    }
+  }, [form.equipment_id]);
 
   function handleChange(e) {
     setForm(prev => ({ ...prev, [e.target.name]: e.target.value }));
@@ -60,6 +96,39 @@ export default function NewRepair() {
             />
           </div>
 
+          {/* Client & Equipment selectors */}
+          <div className="form-row">
+            <div className="form-group">
+              <label htmlFor="client_id">Cliente</label>
+              <select id="client_id" name="client_id" value={form.client_id} onChange={handleChange}>
+                <option value="">— Seleccionar cliente —</option>
+                {clients.map(c => (
+                  <option key={c.id} value={c.id}>{c.name}{c.company ? ` (${c.company})` : ''}</option>
+                ))}
+              </select>
+            </div>
+
+            <div className="form-group">
+              <label htmlFor="equipment_id">Equipo</label>
+              <select
+                id="equipment_id"
+                name="equipment_id"
+                value={form.equipment_id}
+                onChange={handleChange}
+                disabled={!form.client_id}
+              >
+                <option value="">
+                  {form.client_id ? '— Seleccionar equipo —' : '— Primero seleccione un cliente —'}
+                </option>
+                {equipmentList.map(eq => (
+                  <option key={eq.id} value={eq.id}>
+                    {[eq.brand, eq.model].filter(Boolean).join(' ')} {eq.board_number ? `(${eq.board_number})` : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
           <div className="form-row">
             <div className="form-group">
               <label htmlFor="device_model">Modelo del equipo</label>
@@ -86,17 +155,19 @@ export default function NewRepair() {
             </div>
           </div>
 
-          <div className="form-group">
-            <label htmlFor="client_name">Cliente</label>
-            <input
-              id="client_name"
-              name="client_name"
-              type="text"
-              placeholder="Nombre del cliente (opcional)"
-              value={form.client_name}
-              onChange={handleChange}
-            />
-          </div>
+          {!form.client_id && (
+            <div className="form-group">
+              <label htmlFor="client_name">Nombre del cliente (texto libre)</label>
+              <input
+                id="client_name"
+                name="client_name"
+                type="text"
+                placeholder="Si no seleccionó un cliente arriba"
+                value={form.client_name}
+                onChange={handleChange}
+              />
+            </div>
+          )}
 
           <div className="form-group">
             <label htmlFor="description">Descripción / Síntomas</label>
