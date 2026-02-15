@@ -161,6 +161,144 @@ app.delete('/api/clients/:id', async (req, res) => {
   res.json({ success: true });
 });
 
+// ============ EQUIPMENT ============
+
+// List equipment (with optional search and client filter)
+app.get('/api/equipment', async (req, res) => {
+  const db = await getDb();
+  const { search, client_id } = req.query;
+  let query = `SELECT e.*, c.name as client_name
+               FROM equipment e
+               LEFT JOIN clients c ON e.client_id = c.id`;
+  const conditions = [];
+  const params = [];
+
+  if (client_id) {
+    conditions.push('e.client_id = ?');
+    params.push(client_id);
+  }
+
+  if (search && search.trim()) {
+    conditions.push(`(e.brand LIKE ? OR e.model LIKE ? OR e.serial_number LIKE ? OR e.board_number LIKE ?)`);
+    const term = `%${search.trim()}%`;
+    params.push(term, term, term, term);
+  }
+
+  if (conditions.length) query += ' WHERE ' + conditions.join(' AND ');
+  query += ' ORDER BY e.updated_at DESC';
+
+  const results = db.exec(query, params);
+  if (!results.length || !results[0].values.length) return res.json([]);
+
+  const columns = results[0].columns;
+  const rows = results[0].values.map(row => {
+    const obj = {};
+    columns.forEach((col, i) => (obj[col] = row[i]));
+    return obj;
+  });
+
+  res.json(rows);
+});
+
+// Get single equipment
+app.get('/api/equipment/:id', async (req, res) => {
+  const db = await getDb();
+  const { id } = req.params;
+
+  const results = db.exec(
+    `SELECT e.*, c.name as client_name
+     FROM equipment e
+     LEFT JOIN clients c ON e.client_id = c.id
+     WHERE e.id = ?`,
+    [id]
+  );
+
+  if (!results.length || !results[0].values.length) {
+    return res.status(404).json({ error: 'Equipment not found' });
+  }
+
+  const columns = results[0].columns;
+  const equipment = {};
+  columns.forEach((col, i) => (equipment[col] = results[0].values[0][i]));
+  res.json(equipment);
+});
+
+// Create equipment
+app.post('/api/equipment', async (req, res) => {
+  const db = await getDb();
+  const id = uuidv4();
+  const { client_id, type, brand, model, serial_number, board_number, notes } = req.body;
+
+  if (!brand && !model) {
+    return res.status(400).json({ error: 'Se requiere al menos marca o modelo' });
+  }
+
+  // Validate client exists if specified
+  if (client_id) {
+    const client = execOne(db, 'SELECT id FROM clients WHERE id = ?', [client_id]);
+    if (!client) return res.status(400).json({ error: 'Cliente no encontrado' });
+  }
+
+  db.run(
+    `INSERT INTO equipment (id, client_id, type, brand, model, serial_number, board_number, notes)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    [id, client_id || null, type || 'other', brand || null, model || null, serial_number || null, board_number || null, notes || null]
+  );
+
+  saveDb();
+  // Return with client_name joined
+  const results = db.exec(
+    `SELECT e.*, c.name as client_name FROM equipment e LEFT JOIN clients c ON e.client_id = c.id WHERE e.id = ?`,
+    [id]
+  );
+  const columns = results[0].columns;
+  const equipment = {};
+  columns.forEach((col, i) => (equipment[col] = results[0].values[0][i]));
+  res.status(201).json(equipment);
+});
+
+// Update equipment
+app.put('/api/equipment/:id', async (req, res) => {
+  const db = await getDb();
+  const { id } = req.params;
+  const existing = execOne(db, 'SELECT id FROM equipment WHERE id = ?', [id]);
+  if (!existing) return res.status(404).json({ error: 'Equipment not found' });
+
+  const { client_id, type, brand, model, serial_number, board_number, notes } = req.body;
+
+  if (!brand && !model) {
+    return res.status(400).json({ error: 'Se requiere al menos marca o modelo' });
+  }
+
+  db.run(
+    `UPDATE equipment SET client_id=?, type=?, brand=?, model=?, serial_number=?, board_number=?, notes=?, updated_at=datetime('now')
+     WHERE id=?`,
+    [client_id || null, type || 'other', brand || null, model || null, serial_number || null, board_number || null, notes || null, id]
+  );
+
+  saveDb();
+  const results = db.exec(
+    `SELECT e.*, c.name as client_name FROM equipment e LEFT JOIN clients c ON e.client_id = c.id WHERE e.id = ?`,
+    [id]
+  );
+  const columns = results[0].columns;
+  const equipment = {};
+  columns.forEach((col, i) => (equipment[col] = results[0].values[0][i]));
+  res.json(equipment);
+});
+
+// Delete equipment
+app.delete('/api/equipment/:id', async (req, res) => {
+  const db = await getDb();
+  const { id } = req.params;
+  const existing = execOne(db, 'SELECT id FROM equipment WHERE id = ?', [id]);
+  if (!existing) return res.status(404).json({ error: 'Equipment not found' });
+
+  db.run('DELETE FROM equipment WHERE id = ?', [id]);
+  saveDb();
+  res.json({ success: true });
+});
+
 // ============ REPAIRS ============
 
 // Get all repairs
