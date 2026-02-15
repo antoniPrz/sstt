@@ -6,7 +6,7 @@ import multer from 'multer';
 import pdfParse from 'pdf-parse';
 import { fileURLToPath } from 'url';
 import { v4 as uuidv4 } from 'uuid';
-import { getDb, saveDb } from './database.js';
+import { getDb, saveDb, resetDb } from './database.js';
 import aiService from './ai-service.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -837,7 +837,7 @@ app.get('/api/ai/status', (req, res) => {
 app.post('/api/ai/diagnose', async (req, res) => {
   const { repairId, message } = req.body;
   const normalizedMessage = String(message || '').trim();
-  
+
   if (!aiService.hasApiKey()) {
     return res.status(400).json({ error: 'API key no configurada' });
   }
@@ -868,7 +868,13 @@ app.use((err, _req, res, next) => {
   next(err);
 });
 
-app.listen(PORT, () => {
-  console.log(`\n🔧 Repair Tracker API running at http://localhost:${PORT}`);
-  console.log(`📁 Database stored in ./data/repairs.db\n`);
-});
+export { app };
+
+// Only start the server when this file is run directly (not when imported by tests)
+const isDirectRun = process.argv[1] && (process.argv[1].endsWith('server/index.js') || process.argv[1].endsWith('server/index'));
+if (isDirectRun) {
+  app.listen(PORT, () => {
+    console.log(`\n🔧 Repair Tracker API running at http://localhost:${PORT}`);
+    console.log(`📁 Database stored in ./data/repairs.db\n`);
+  });
+}
