@@ -11,11 +11,26 @@ async function request(path, options = {}) {
     ...options,
     headers,
   });
-  if (!res.ok) throw new Error(`API error: ${res.status}`);
+  if (!res.ok) {
+    let message = `API error: ${res.status}`;
+    try {
+      const payload = await res.json();
+      if (payload?.error) message = payload.error;
+    } catch (_error) {
+      // Ignore parse errors and keep default message.
+    }
+    throw new Error(message);
+  }
   return res.json();
 }
 
 const jsonBody = (data = {}) => ({ body: JSON.stringify(data) });
+const withQuery = (path, params = {}) => {
+  const entries = Object.entries(params).filter(([, value]) => value !== undefined && value !== null && value !== '');
+  if (!entries.length) return path;
+  const query = new URLSearchParams(entries).toString();
+  return `${path}?${query}`;
+};
 
 export const api = {
   // Repairs
@@ -42,6 +57,19 @@ export const api = {
   setAIKey: (apiKey) => request('/ai/set-key', { method: 'POST', ...jsonBody({ apiKey }) }),
   getAIStatus: () => request('/ai/status'),
   askAI: (repairId, message) => request('/ai/diagnose', { method: 'POST', ...jsonBody({ repairId, message }) }),
+  getAIMessages: (repairId, options = {}) =>
+    request(withQuery(`/repairs/${repairId}/ai/messages`, { limit: options.limit, before: options.before })),
+  sendAIChat: (repairId, message, clientMessageId) =>
+    request(`/repairs/${repairId}/ai/chat`, {
+      method: 'POST',
+      ...jsonBody({ message, client_message_id: clientMessageId }),
+    }),
+
+  // Measurement tasks
+  getMeasurementTasks: (repairId, status = 'pending') =>
+    request(withQuery(`/repairs/${repairId}/measurement-tasks`, { status })),
+  updateMeasurementTask: (id, data) => request(`/measurement-tasks/${id}`, { method: 'PATCH', ...jsonBody(data) }),
+  submitMeasurementTask: (id, data) => request(`/measurement-tasks/${id}/submit`, { method: 'POST', ...jsonBody(data) }),
 
   // Schematics
   getSchematics: (repairId) => request(`/repairs/${repairId}/schematics`),
