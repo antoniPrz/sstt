@@ -234,6 +234,34 @@ export async function getDb(dbPath) {
   `);
 
   db.run(`
+    CREATE TABLE IF NOT EXISTS diagnoses (
+      id TEXT PRIMARY KEY,
+      repair_id TEXT NOT NULL,
+      diagnosis_number INTEGER NOT NULL DEFAULT 1,
+      title TEXT NOT NULL,
+      type TEXT DEFAULT 'diagnostic',
+      involves_repair INTEGER DEFAULT 0,
+      conclusion TEXT,
+      status TEXT DEFAULT 'in_progress',
+      created_at TEXT DEFAULT (datetime('now')),
+      updated_at TEXT DEFAULT (datetime('now')),
+      FOREIGN KEY (repair_id) REFERENCES repairs(id) ON DELETE CASCADE
+    )
+  `);
+
+  db.run(`
+    CREATE TABLE IF NOT EXISTS status_history (
+      id TEXT PRIMARY KEY,
+      repair_id TEXT NOT NULL,
+      from_status TEXT,
+      to_status TEXT NOT NULL,
+      notes TEXT,
+      created_at TEXT DEFAULT (datetime('now')),
+      FOREIGN KEY (repair_id) REFERENCES repairs(id) ON DELETE CASCADE
+    )
+  `);
+
+  db.run(`
     CREATE INDEX IF NOT EXISTS idx_ai_messages_repair_created
     ON ai_messages (repair_id, created_at DESC)
   `);

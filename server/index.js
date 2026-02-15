@@ -388,12 +388,33 @@ app.post('/api/repairs', async (req, res) => {
 app.put('/api/repairs/:id', async (req, res) => {
   const db = await getDb();
   const { id } = req.params;
-  const { title, device_model, serial_number, client_name, description, status, client_id, equipment_id } = req.body;
+
+  // Fetch current values so partial updates are safe (undefined fields keep current value)
+  const current = execOne(db, 'SELECT * FROM repairs WHERE id = ?', [id]);
+  if (!current) return res.status(404).json({ error: 'Repair not found' });
+
+  const title = req.body.title !== undefined ? req.body.title : current.title;
+  const device_model = req.body.device_model !== undefined ? req.body.device_model : current.device_model;
+  const serial_number = req.body.serial_number !== undefined ? req.body.serial_number : current.serial_number;
+  const client_name = req.body.client_name !== undefined ? req.body.client_name : current.client_name;
+  const description = req.body.description !== undefined ? req.body.description : current.description;
+  const status = req.body.status !== undefined ? req.body.status : current.status;
+  const client_id = req.body.client_id !== undefined ? (req.body.client_id || null) : current.client_id;
+  const equipment_id = req.body.equipment_id !== undefined ? (req.body.equipment_id || null) : current.equipment_id;
+
+  // Auto-log status transition to status_history
+  if (status !== current.status) {
+    db.run(
+      `INSERT INTO status_history (id, repair_id, from_status, to_status)
+       VALUES (?, ?, ?, ?)`,
+      [uuidv4(), id, current.status, status]
+    );
+  }
 
   db.run(
     `UPDATE repairs SET title=?, device_model=?, serial_number=?, client_name=?, description=?, status=?, client_id=?, equipment_id=?, updated_at=datetime('now')
      WHERE id=?`,
-    [title, device_model, serial_number, client_name, description, status, client_id || null, equipment_id || null, id]
+    [title, device_model, serial_number, client_name, description, status, client_id, equipment_id, id]
   );
 
   saveDb();
@@ -585,6 +606,118 @@ app.delete('/api/schematics/:id', async (req, res) => {
   db.run('DELETE FROM schematics WHERE id = ?', [id]);
   saveDb();
   res.json({ success: true });
+});
+
+// ============ DIAGNOSES ============
+
+// List diagnoses for a repair
+app.get('/api/repairs/:repairId/diagnoses', async (req, res) => {
+  const db = await getDb();
+  const { repairId } = req.params;
+  const diagnoses = execAll(
+    db,
+    'SELECT * FROM diagnoses WHERE repair_id = ? ORDER BY diagnosis_number ASC',
+    [repairId]
+  );
+  res.json(diagnoses);
+});
+
+// Create diagnosis
+app.post('/api/repairs/:repairId/diagnoses', async (req, res) => {
+  const db = await getDb();
+  const { repairId } = req.params;
+  const id = uuidv4();
+  const { title, type, involves_repair } = req.body;
+
+  if (!title || !title.trim()) {
+    return res.status(400).json({ error: 'Se requiere un título para el diagnóstico' });
+  }
+
+  // Auto-increment diagnosis_number for this repair
+  const last = execOne(
+    db,
+    'SELECT MAX(diagnosis_number) as max_num FROM diagnoses WHERE repair_id = ?',
+    [repairId]
+  );
+  const nextNum = (last?.max_num || 0) + 1;
+
+  db.run(
+    `INSERT INTO diagnoses (id, repair_id, diagnosis_number, title, type, involves_repair)
+     VALUES (?, ?, ?, ?, ?, ?)`,
+    [id, repairId, nextNum, title.trim(), type || 'diagnostic', involves_repair ? 1 : 0]
+  );
+
+  saveDb();
+  const diagnosis = execOne(db, 'SELECT * FROM diagnoses WHERE id = ?', [id]);
+  res.status(201).json(diagnosis);
+});
+
+// Update diagnosis
+app.put('/api/diagnoses/:id', async (req, res) => {
+  const db = await getDb();
+  const { id } = req.params;
+  const existing = execOne(db, 'SELECT id FROM diagnoses WHERE id = ?', [id]);
+  if (!existing) return res.status(404).json({ error: 'Diagnosis not found' });
+
+  const { title, type, involves_repair, conclusion, status } = req.body;
+
+  db.run(
+    `UPDATE diagnoses SET title=?, type=?, involves_repair=?, conclusion=?, status=?, updated_at=datetime('now')
+     WHERE id=?`,
+    [title, type || 'diagnostic', involves_repair ? 1 : 0, conclusion || null, status || 'in_progress', id]
+  );
+
+  saveDb();
+  const diagnosis = execOne(db, 'SELECT * FROM diagnoses WHERE id = ?', [id]);
+  res.json(diagnosis);
+});
+
+// Delete diagnosis
+app.delete('/api/diagnoses/:id', async (req, res) => {
+  const db = await getDb();
+  const { id } = req.params;
+  const existing = execOne(db, 'SELECT id FROM diagnoses WHERE id = ?', [id]);
+  if (!existing) return res.status(404).json({ error: 'Diagnosis not found' });
+
+  db.run('DELETE FROM diagnoses WHERE id = ?', [id]);
+  saveDb();
+  res.json({ success: true });
+});
+
+// ============ STATUS HISTORY ============
+
+// Get status history for a repair (timeline)
+app.get('/api/repairs/:repairId/status-history', async (req, res) => {
+  const db = await getDb();
+  const { repairId } = req.params;
+  const history = execAll(
+    db,
+    'SELECT * FROM status_history WHERE repair_id = ? ORDER BY created_at ASC',
+    [repairId]
+  );
+  res.json(history);
+});
+
+// Manually log a status change (usually auto-logged by PUT /api/repairs/:id)
+app.post('/api/repairs/:repairId/status-history', async (req, res) => {
+  const db = await getDb();
+  const { repairId } = req.params;
+  const id = uuidv4();
+  const { from_status, to_status, notes } = req.body;
+
+  if (!to_status) {
+    return res.status(400).json({ error: 'to_status es requerido' });
+  }
+
+  db.run(
+    `INSERT INTO status_history (id, repair_id, from_status, to_status, notes)
+     VALUES (?, ?, ?, ?, ?)`,
+    [id, repairId, from_status || null, to_status, notes || null]
+  );
+
+  saveDb();
+  const entry = execOne(db, 'SELECT * FROM status_history WHERE id = ?', [id]);
+  res.status(201).json(entry);
 });
 
 // ============ AI MESSAGES ============

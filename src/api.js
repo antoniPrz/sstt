@@ -54,6 +54,16 @@ export const api = {
   updateRepair: (id, data) => request(`/repairs/${id}`, { method: 'PUT', ...jsonBody(data) }),
   deleteRepair: (id) => request(`/repairs/${id}`, { method: 'DELETE' }),
 
+  // Diagnoses
+  getDiagnoses: (repairId) => request(`/repairs/${repairId}/diagnoses`),
+  createDiagnosis: (repairId, data) => request(`/repairs/${repairId}/diagnoses`, { method: 'POST', ...jsonBody(data) }),
+  updateDiagnosis: (id, data) => request(`/diagnoses/${id}`, { method: 'PUT', ...jsonBody(data) }),
+  deleteDiagnosis: (id) => request(`/diagnoses/${id}`, { method: 'DELETE' }),
+
+  // Status History
+  getStatusHistory: (repairId) => request(`/repairs/${repairId}/status-history`),
+  logStatusChange: (repairId, data) => request(`/repairs/${repairId}/status-history`, { method: 'POST', ...jsonBody(data) }),
+
   // Steps
   addStep: (repairId, data) => request(`/repairs/${repairId}/steps`, { method: 'POST', ...jsonBody(data) }),
   deleteStep: (id) => request(`/steps/${id}`, { method: 'DELETE' }),
