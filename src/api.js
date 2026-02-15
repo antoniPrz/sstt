@@ -33,6 +33,13 @@ const withQuery = (path, params = {}) => {
 };
 
 export const api = {
+  // Clients
+  getClients: (search) => request(withQuery('/clients', { search })),
+  getClient: (id) => request(`/clients/${id}`),
+  createClient: (data) => request('/clients', { method: 'POST', ...jsonBody(data) }),
+  updateClient: (id, data) => request(`/clients/${id}`, { method: 'PUT', ...jsonBody(data) }),
+  deleteClient: (id) => request(`/clients/${id}`, { method: 'DELETE' }),
+
   // Repairs
   getRepairs: (status) => request(`/repairs${status ? `?status=${status}` : ''}`),
   getRepair: (id) => request(`/repairs/${id}`),
