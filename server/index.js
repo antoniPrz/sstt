@@ -44,6 +44,123 @@ app.use(cors());
 app.use(express.json());
 app.use('/uploads', express.static(path.join(__dirname, '..', 'uploads')));
 
+// ============ CLIENTS ============
+
+// List clients (with optional search)
+app.get('/api/clients', async (req, res) => {
+  const db = await getDb();
+  const { search } = req.query;
+  let query = 'SELECT * FROM clients';
+  const params = [];
+
+  if (search && search.trim()) {
+    query += ` WHERE name LIKE ? OR phone LIKE ? OR email LIKE ? OR company LIKE ?`;
+    const term = `%${search.trim()}%`;
+    params.push(term, term, term, term);
+  }
+
+  query += ' ORDER BY name ASC';
+  const results = db.exec(query, params);
+  if (!results.length || !results[0].values.length) return res.json([]);
+
+  const columns = results[0].columns;
+  const rows = results[0].values.map(row => {
+    const obj = {};
+    columns.forEach((col, i) => (obj[col] = row[i]));
+    return obj;
+  });
+
+  res.json(rows);
+});
+
+// Get single client with their repairs
+app.get('/api/clients/:id', async (req, res) => {
+  const db = await getDb();
+  const { id } = req.params;
+
+  const client = execOne(db, 'SELECT * FROM clients WHERE id = ?', [id]);
+  if (!client) return res.status(404).json({ error: 'Client not found' });
+
+  // Get repairs linked to this client (by client_id FK or legacy client_name)
+  try {
+    client.repairs = execAll(
+      db,
+      `SELECT id, order_number, title, device_model, status, created_at, updated_at
+       FROM repairs
+       WHERE client_id = ? OR (client_id IS NULL AND client_name = ?)
+       ORDER BY updated_at DESC`,
+      [id, client.name]
+    );
+  } catch (_e) {
+    // client_id column may not exist yet (pre-Phase 1c), fall back to client_name match
+    client.repairs = execAll(
+      db,
+      `SELECT id, order_number, title, device_model, status, created_at, updated_at
+       FROM repairs WHERE client_name = ? ORDER BY updated_at DESC`,
+      [client.name]
+    );
+  }
+
+  res.json(client);
+});
+
+// Create client
+app.post('/api/clients', async (req, res) => {
+  const db = await getDb();
+  const id = uuidv4();
+  const { name, phone, email, address, company, notes } = req.body;
+
+  if (!name || !name.trim()) {
+    return res.status(400).json({ error: 'El nombre del cliente es requerido' });
+  }
+
+  db.run(
+    `INSERT INTO clients (id, name, phone, email, address, company, notes)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    [id, name.trim(), phone || null, email || null, address || null, company || null, notes || null]
+  );
+
+  saveDb();
+  const client = execOne(db, 'SELECT * FROM clients WHERE id = ?', [id]);
+  res.status(201).json(client);
+});
+
+// Update client
+app.put('/api/clients/:id', async (req, res) => {
+  const db = await getDb();
+  const { id } = req.params;
+  const existing = execOne(db, 'SELECT id FROM clients WHERE id = ?', [id]);
+  if (!existing) return res.status(404).json({ error: 'Client not found' });
+
+  const { name, phone, email, address, company, notes } = req.body;
+
+  if (!name || !name.trim()) {
+    return res.status(400).json({ error: 'El nombre del cliente es requerido' });
+  }
+
+  db.run(
+    `UPDATE clients SET name=?, phone=?, email=?, address=?, company=?, notes=?, updated_at=datetime('now')
+     WHERE id=?`,
+    [name.trim(), phone || null, email || null, address || null, company || null, notes || null, id]
+  );
+
+  saveDb();
+  const client = execOne(db, 'SELECT * FROM clients WHERE id = ?', [id]);
+  res.json(client);
+});
+
+// Delete client
+app.delete('/api/clients/:id', async (req, res) => {
+  const db = await getDb();
+  const { id } = req.params;
+  const existing = execOne(db, 'SELECT id FROM clients WHERE id = ?', [id]);
+  if (!existing) return res.status(404).json({ error: 'Client not found' });
+
+  db.run('DELETE FROM clients WHERE id = ?', [id]);
+  saveDb();
+  res.json({ success: true });
+});
+
 // ============ REPAIRS ============
 
 // Get all repairs
