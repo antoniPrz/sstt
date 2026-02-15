@@ -7,6 +7,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DB_PATH = path.join(__dirname, '..', 'data', 'repairs.db');
 
 let db = null;
+let currentDbPath = DB_PATH;
 const TOOL_SEED = [
   { id: 'tool_multimeter', tool_key: 'multimeter', label: 'Multimetro', available: 1 },
   { id: 'tool_psu', tool_key: 'psu', label: 'Fuente de poder', available: 1 },
@@ -17,18 +18,22 @@ const TOOL_SEED = [
   { id: 'tool_hot_air', tool_key: 'hot_air', label: 'Estacion de aire caliente', available: 1 },
 ];
 
-export async function getDb() {
+export async function getDb(dbPath) {
   if (db) return db;
 
   const SQL = await initSqlJs();
-  const dataDir = path.dirname(DB_PATH);
+  currentDbPath = dbPath || DB_PATH;
+  const isMemory = currentDbPath === ':memory:';
 
-  if (!fs.existsSync(dataDir)) {
-    fs.mkdirSync(dataDir, { recursive: true });
+  if (!isMemory) {
+    const dataDir = path.dirname(currentDbPath);
+    if (!fs.existsSync(dataDir)) {
+      fs.mkdirSync(dataDir, { recursive: true });
+    }
   }
 
-  if (fs.existsSync(DB_PATH)) {
-    const buffer = fs.readFileSync(DB_PATH);
+  if (!isMemory && fs.existsSync(currentDbPath)) {
+    const buffer = fs.readFileSync(currentDbPath);
     db = new SQL.Database(buffer);
   } else {
     db = new SQL.Database();
@@ -220,7 +225,16 @@ function seedWorkshopTools(database) {
 
 export function saveDb() {
   if (!db) return;
+  if (currentDbPath === ':memory:') return;
   const data = db.export();
   const buffer = Buffer.from(data);
-  fs.writeFileSync(DB_PATH, buffer);
+  fs.writeFileSync(currentDbPath, buffer);
+}
+
+export function resetDb() {
+  if (db) {
+    db.close();
+    db = null;
+  }
+  currentDbPath = DB_PATH;
 }
