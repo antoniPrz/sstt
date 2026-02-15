@@ -84,6 +84,22 @@ export async function getDb(dbPath) {
   `);
 
   db.run(`
+    CREATE TABLE IF NOT EXISTS equipment (
+      id TEXT PRIMARY KEY,
+      client_id TEXT,
+      type TEXT DEFAULT 'other',
+      brand TEXT,
+      model TEXT,
+      serial_number TEXT,
+      board_number TEXT,
+      notes TEXT,
+      created_at TEXT DEFAULT (datetime('now')),
+      updated_at TEXT DEFAULT (datetime('now')),
+      FOREIGN KEY (client_id) REFERENCES clients(id) ON DELETE SET NULL
+    )
+  `);
+
+  db.run(`
     CREATE TABLE IF NOT EXISTS repair_steps (
       id TEXT PRIMARY KEY,
       repair_id TEXT NOT NULL,

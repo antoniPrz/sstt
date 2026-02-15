@@ -40,6 +40,13 @@ export const api = {
   updateClient: (id, data) => request(`/clients/${id}`, { method: 'PUT', ...jsonBody(data) }),
   deleteClient: (id) => request(`/clients/${id}`, { method: 'DELETE' }),
 
+  // Equipment
+  getEquipment: (params) => request(withQuery('/equipment', params)),
+  getEquipmentById: (id) => request(`/equipment/${id}`),
+  createEquipment: (data) => request('/equipment', { method: 'POST', ...jsonBody(data) }),
+  updateEquipment: (id, data) => request(`/equipment/${id}`, { method: 'PUT', ...jsonBody(data) }),
+  deleteEquipment: (id) => request(`/equipment/${id}`, { method: 'DELETE' }),
+
   // Repairs
   getRepairs: (status) => request(`/repairs${status ? `?status=${status}` : ''}`),
   getRepair: (id) => request(`/repairs/${id}`),
