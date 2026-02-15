@@ -19,7 +19,7 @@ afterAll(() => {
 describe('Repairs CRUD', () => {
     let repairId;
 
-    it('POST /api/repairs — creates a repair', async () => {
+    it('POST /api/repairs — creates a repair with order number', async () => {
         const res = await request(app)
             .post('/api/repairs')
             .send({
@@ -32,12 +32,32 @@ describe('Repairs CRUD', () => {
             .expect(201);
 
         expect(res.body).toHaveProperty('id');
+        expect(res.body).toHaveProperty('order_number');
+        expect(res.body.order_number).toMatch(/^OT-\d{4}-\d{5}$/);
         expect(res.body.title).toBe('MacBook Pro A1706 - No enciende');
         expect(res.body.device_model).toBe('MacBook Pro A1706 (820-00239)');
         expect(res.body.serial_number).toBe('C02TEST123');
         expect(res.body.client_name).toBe('Cliente Test');
         expect(res.body.status).toBe('active');
         repairId = res.body.id;
+    });
+
+    it('POST /api/repairs — sequential repairs get incrementing order numbers', async () => {
+        const res1 = await request(app)
+            .post('/api/repairs')
+            .send({ title: 'Repair A' })
+            .expect(201);
+
+        const res2 = await request(app)
+            .post('/api/repairs')
+            .send({ title: 'Repair B' })
+            .expect(201);
+
+        // Both should have order numbers
+        expect(res1.body.order_number).toBeTruthy();
+        expect(res2.body.order_number).toBeTruthy();
+        // They should be different
+        expect(res1.body.order_number).not.toBe(res2.body.order_number);
     });
 
     it('GET /api/repairs — lists repairs', async () => {

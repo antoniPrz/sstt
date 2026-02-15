@@ -90,15 +90,48 @@ app.get('/api/repairs/:id', async (req, res) => {
 });
 
 // Create repair
+// ============ ORDER NUMBER GENERATION ============
+function generateOrderNumber(db, prefix = 'OT') {
+  const now = new Date();
+  const yy = String(now.getFullYear()).slice(-2);
+  const mm = String(now.getMonth() + 1).padStart(2, '0');
+  const yearMonth = `${yy}${mm}`;
+
+  // Get or create sequence for this prefix+month
+  const existing = execOne(
+    db,
+    'SELECT last_seq FROM order_number_seq WHERE prefix = ? AND year_month = ?',
+    [prefix, yearMonth]
+  );
+
+  let nextSeq;
+  if (existing) {
+    nextSeq = existing.last_seq + 1;
+    db.run(
+      'UPDATE order_number_seq SET last_seq = ? WHERE prefix = ? AND year_month = ?',
+      [nextSeq, prefix, yearMonth]
+    );
+  } else {
+    nextSeq = 1;
+    db.run(
+      'INSERT INTO order_number_seq (prefix, year_month, last_seq) VALUES (?, ?, ?)',
+      [prefix, yearMonth, nextSeq]
+    );
+  }
+
+  return `${prefix}-${yearMonth}-${String(nextSeq).padStart(5, '0')}`;
+}
+
 app.post('/api/repairs', async (req, res) => {
   const db = await getDb();
   const id = uuidv4();
+  const orderNumber = generateOrderNumber(db);
   const { title, device_model, serial_number, client_name, description } = req.body;
 
   db.run(
-    `INSERT INTO repairs (id, title, device_model, serial_number, client_name, description)
-     VALUES (?, ?, ?, ?, ?, ?)`,
-    [id, title, device_model || null, serial_number || null, client_name || null, description || null]
+    `INSERT INTO repairs (id, order_number, title, device_model, serial_number, client_name, description)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    [id, orderNumber, title, device_model || null, serial_number || null, client_name || null, description || null]
   );
 
   saveDb();
@@ -477,7 +510,39 @@ app.post('/api/measurement-tasks/:id/submit', async (req, res) => {
   saveDb();
   const updatedTask = execOne(db, 'SELECT * FROM measurement_tasks WHERE id = ?', [id]);
   const measurement = execOne(db, 'SELECT * FROM measurements WHERE id = ?', [measurementId]);
-  res.json({ task: updatedTask, measurement });
+
+  // Check if all pending tasks for this repair are now completed
+  const remainingPending = execAll(
+    db,
+    `SELECT id FROM measurement_tasks WHERE repair_id = ? AND status = 'pending'`,
+    [task.repair_id]
+  );
+
+  let aiResponse = null;
+  if (remainingPending.length === 0) {
+    // All measurement tasks done — auto-trigger AI with a summary of completed measurements
+    const completedTasks = execAll(
+      db,
+      `SELECT * FROM measurement_tasks WHERE repair_id = ? AND source_message_id = ? AND status = 'done'`,
+      [task.repair_id, task.source_message_id]
+    );
+
+    const summaryLines = completedTasks.map(t => {
+      const ref = [t.component_ref, t.net_name].filter(Boolean).join(' / ') || 'Punto';
+      const expected = t.expected_value ? ` (esperado: ${t.expected_value}${t.unit || ''})` : '';
+      return `- ${ref}: ${t.measured_value}${t.unit || ''}${expected}${t.notes ? ` — ${t.notes}` : ''}`;
+    });
+
+    const autoMessage = `[Mediciones completadas]\n${summaryLines.join('\n')}\n\nAnaliza estos resultados y dime qué debo hacer a continuación.`;
+
+    try {
+      aiResponse = await runAiChatExchange(db, task.repair_id, autoMessage);
+    } catch (_err) {
+      // Non-critical: if AI fails, we still return the task/measurement
+    }
+  }
+
+  res.json({ task: updatedTask, measurement, ai_response: aiResponse });
 });
 
 // ============ TOOLS ============

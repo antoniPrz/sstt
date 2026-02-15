@@ -178,12 +178,27 @@ export default function AIAssistant({ repairId }) {
     }
 
     try {
-      await api.submitMeasurementTask(taskId, {
+      const result = await api.submitMeasurementTask(taskId, {
         measured_value: draft.measured_value,
         notes: draft.notes || null,
       });
       setErrorMessage('');
       await loadTasks();
+
+      // If backend triggered an auto AI response, add it to messages
+      if (result.ai_response) {
+        const aiResp = result.ai_response;
+        const newMessages = [
+          normalizeMessage(aiResp.user_message),
+          normalizeMessage(aiResp.assistant_message),
+        ].filter(Boolean);
+        setMessages(prev => mergeMessages([...prev, ...newMessages]));
+
+        // Load new tasks if the AI created more
+        if (aiResp.actions?.measurement_tasks_created?.length) {
+          await loadTasks();
+        }
+      }
     } catch (error) {
       setErrorMessage(error.message || 'No se pudo enviar la medicion');
     }
@@ -248,8 +263,8 @@ export default function AIAssistant({ repairId }) {
         <span className="ai-header-meta">
           <History size={14} /> {messages.length} mensajes
         </span>
-        <button 
-          className="btn-icon" 
+        <button
+          className="btn-icon"
           onClick={() => setShowSettings(true)}
           title="Configurar API Key"
         >
@@ -258,6 +273,69 @@ export default function AIAssistant({ repairId }) {
       </div>
 
       <div className="ai-messages">
+        {hasMoreMessages && (
+          <button className="ai-load-more" onClick={handleLoadMore} disabled={loadingMore}>
+            {loadingMore ? 'Cargando...' : 'Cargar mensajes anteriores'}
+          </button>
+        )}
+
+        {loadingHistory && (
+          <div className="ai-message ai-message-assistant">
+            <div className="ai-message-avatar"><Loader size={16} className="spin" /></div>
+            <div className="ai-message-content">Cargando historial...</div>
+          </div>
+        )}
+
+        {messages.length === 0 && (
+          <div className="ai-welcome">
+            <Bot size={48} />
+            <h4>Asistente de Diagnóstico Listo</h4>
+            <p>Pregúntame sobre el diagnóstico de esta reparación. Tengo acceso a todos los pasos, mediciones y componentes registrados.</p>
+            <div className="ai-suggestions">
+              <button onClick={() => setInput('¿Qué debo verificar primero?')}>
+                ¿Qué debo verificar primero?
+              </button>
+              <button onClick={() => setInput('¿Qué componente puede estar fallando?')}>
+                ¿Qué componente puede estar fallando?
+              </button>
+              <button onClick={() => setInput('¿Cuál es el siguiente paso lógico?')}>
+                ¿Cuál es el siguiente paso lógico?
+              </button>
+            </div>
+          </div>
+        )}
+
+        {messages.map((msg, i) => (
+          <div key={msg.id || i} className={`ai-message ai-message-${msg.role}`}>
+            <div className="ai-message-avatar">
+              {msg.role === 'user' ? <User size={16} /> :
+                msg.role === 'error' ? <AlertCircle size={16} /> :
+                  <Bot size={16} />}
+            </div>
+            <div className="ai-message-content">
+              {msg.content}
+              <div className="ai-message-meta">
+                {formatTimestamp(msg.created_at)}
+                {msg.pending ? ' · enviando...' : ''}
+              </div>
+              {msg.usage?.input_tokens !== undefined && (
+                <div className="ai-usage">
+                  {msg.usage.input_tokens}↑ {msg.usage.output_tokens}↓ tokens
+                </div>
+              )}
+            </div>
+          </div>
+        ))}
+
+        {loading && (
+          <div className="ai-message ai-message-assistant">
+            <div className="ai-message-avatar">
+              <Loader size={16} className="spin" />
+            </div>
+            <div className="ai-message-content">Analizando...</div>
+          </div>
+        )}
+
         {pendingTasks.length > 0 && (
           <div className="ai-task-panel">
             <div className="ai-task-title">
@@ -302,69 +380,6 @@ export default function AIAssistant({ repairId }) {
           </div>
         )}
 
-        {hasMoreMessages && (
-          <button className="ai-load-more" onClick={handleLoadMore} disabled={loadingMore}>
-            {loadingMore ? 'Cargando...' : 'Cargar mensajes anteriores'}
-          </button>
-        )}
-
-        {loadingHistory && (
-          <div className="ai-message ai-message-assistant">
-            <div className="ai-message-avatar"><Loader size={16} className="spin" /></div>
-            <div className="ai-message-content">Cargando historial...</div>
-          </div>
-        )}
-
-        {messages.length === 0 && (
-          <div className="ai-welcome">
-            <Bot size={48} />
-            <h4>Asistente de Diagnóstico Listo</h4>
-            <p>Pregúntame sobre el diagnóstico de esta reparación. Tengo acceso a todos los pasos, mediciones y componentes registrados.</p>
-            <div className="ai-suggestions">
-              <button onClick={() => setInput('¿Qué debo verificar primero?')}>
-                ¿Qué debo verificar primero?
-              </button>
-              <button onClick={() => setInput('¿Qué componente puede estar fallando?')}>
-                ¿Qué componente puede estar fallando?
-              </button>
-              <button onClick={() => setInput('¿Cuál es el siguiente paso lógico?')}>
-                ¿Cuál es el siguiente paso lógico?
-              </button>
-            </div>
-          </div>
-        )}
-
-        {messages.map((msg, i) => (
-          <div key={msg.id || i} className={`ai-message ai-message-${msg.role}`}>
-            <div className="ai-message-avatar">
-              {msg.role === 'user' ? <User size={16} /> : 
-               msg.role === 'error' ? <AlertCircle size={16} /> : 
-               <Bot size={16} />}
-            </div>
-            <div className="ai-message-content">
-              {msg.content}
-              <div className="ai-message-meta">
-                {formatTimestamp(msg.created_at)}
-                {msg.pending ? ' · enviando...' : ''}
-              </div>
-              {msg.usage?.input_tokens !== undefined && (
-                <div className="ai-usage">
-                  {msg.usage.input_tokens}↑ {msg.usage.output_tokens}↓ tokens
-                </div>
-              )}
-            </div>
-          </div>
-        ))}
-
-        {loading && (
-          <div className="ai-message ai-message-assistant">
-            <div className="ai-message-avatar">
-              <Loader size={16} className="spin" />
-            </div>
-            <div className="ai-message-content">Analizando...</div>
-          </div>
-        )}
-
         <div ref={messagesEndRef} />
       </div>
 
@@ -379,7 +394,7 @@ export default function AIAssistant({ repairId }) {
           onKeyDown={e => e.key === 'Enter' && handleSend()}
           disabled={loading}
         />
-        <button 
+        <button
           className="btn btn-primary"
           onClick={handleSend}
           disabled={loading || !input.trim() || !hasApiKey || loadingTasks}
@@ -396,9 +411,9 @@ function normalizeMessage(message) {
   const usage = message.usage || (
     message.usage_input_tokens !== undefined || message.usage_output_tokens !== undefined
       ? {
-          input_tokens: message.usage_input_tokens ?? 0,
-          output_tokens: message.usage_output_tokens ?? 0,
-        }
+        input_tokens: message.usage_input_tokens ?? 0,
+        output_tokens: message.usage_output_tokens ?? 0,
+      }
       : null
   );
 
